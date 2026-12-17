@@ -1,19 +1,19 @@
 import Cocoa
 
 // ─────────────────────────────────────────────────────────────────────────────
-// Le cœur de l'appli : une « event tap ».
+// The heart of the app: an "event tap".
 //
-// macOS permet à une appli autorisée (Accessibilité) d'intercepter les
-// événements souris AVANT qu'ils n'arrivent aux autres applis. On écoute
-// uniquement les événements de défilement (scrollWheel), on inverse le signe
-// des valeurs de déplacement si besoin, et on laisse passer l'événement.
+// macOS lets an authorized app (Accessibility permission) intercept mouse
+// events BEFORE they reach other apps. We only listen to scroll events
+// (scrollWheel), flip the sign of the scroll deltas when needed, and let the
+// event through.
 //
-// Rien n'est enregistré, rien n'est envoyé nulle part : l'appli n'a aucun
-// accès réseau. Elle ne voit QUE les défilements, pas le clavier ni les clics.
+// Nothing is logged or sent anywhere: the app has no network access.
+// It ONLY sees scroll events — not the keyboard, not clicks.
 // ─────────────────────────────────────────────────────────────────────────────
 
-/// Réglages, gardés en mémoire pour être lus très vite à chaque défilement,
-/// et sauvegardés dans les préférences macOS (UserDefaults).
+/// Settings, kept in memory so they can be read very quickly on every scroll,
+/// and saved to the macOS preferences (UserDefaults).
 enum Prefs {
     private static let defaults = UserDefaults.standard
 
@@ -32,14 +32,14 @@ enum Prefs {
     }
 }
 
-/// Référence vers l'event tap, pour pouvoir la réactiver si macOS la coupe.
+/// Reference to the event tap, so it can be re-enabled if macOS turns it off.
 private var eventTap: CFMachPort?
 
-/// Inverse le sens d'un événement de défilement.
-/// Axe 1 = vertical, axe 2 = horizontal.
+/// Reverses the direction of a scroll event.
+/// Axis 1 = vertical, axis 2 = horizontal.
 private func reverse(_ event: CGEvent, horizontal: Bool) {
-    // On lit toutes les valeurs AVANT d'écrire : modifier un champ peut
-    // amener macOS à recalculer les autres.
+    // Read every value BEFORE writing: changing one field can make
+    // macOS recompute the others.
     let delta1 = event.getIntegerValueField(.scrollWheelEventDeltaAxis1)
     let fixed1 = event.getDoubleValueField(.scrollWheelEventFixedPtDeltaAxis1)
     let point1 = event.getIntegerValueField(.scrollWheelEventPointDeltaAxis1)
@@ -59,9 +59,9 @@ private func reverse(_ event: CGEvent, horizontal: Bool) {
     }
 }
 
-/// Appelée par macOS pour chaque événement de défilement.
+/// Called by macOS for every scroll event.
 private let tapCallback: CGEventTapCallBack = { _, type, event, _ in
-    // macOS désactive une event tap jugée trop lente : on la relance.
+    // macOS disables an event tap it considers too slow: turn it back on.
     if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
         if let tap = eventTap { CGEvent.tapEnable(tap: tap, enable: true) }
         return Unmanaged.passUnretained(event)
@@ -69,8 +69,8 @@ private let tapCallback: CGEventTapCallBack = { _, type, event, _ in
 
     guard type == .scrollWheel else { return Unmanaged.passUnretained(event) }
 
-    // Trackpad (et Magic Mouse) = défilement « continu » (au pixel près).
-    // Molette classique = défilement par crans.
+    // Trackpad (and Magic Mouse) = "continuous" scrolling (pixel-precise).
+    // Regular mouse wheel = scrolling in notches.
     let isContinuous = event.getIntegerValueField(.scrollWheelEventIsContinuous) != 0
     let shouldInvert = isContinuous ? Prefs.invertTrackpad : Prefs.invertMouse
 
@@ -83,13 +83,13 @@ private let tapCallback: CGEventTapCallBack = { _, type, event, _ in
 enum ScrollInverter {
     static var isRunning: Bool { eventTap != nil }
 
-    /// L'appli a-t-elle l'autorisation Accessibilité ?
+    /// Does the app have the Accessibility permission?
     static func hasPermission(prompt: Bool) -> Bool {
         let key = kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String
         return AXIsProcessTrustedWithOptions([key: prompt] as CFDictionary)
     }
 
-    /// Démarre l'interception. Renvoie false si l'autorisation manque.
+    /// Starts intercepting scroll events. Returns false if permission is missing.
     @discardableResult
     static func start() -> Bool {
         if eventTap != nil { return true }

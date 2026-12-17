@@ -1,29 +1,29 @@
 # Scroll for Mac ⇅
 
-**Scroll for Mac** est une petite appli pour la barre des menus. Elle **remet la molette de la souris dans le sens de Windows** et te laisse garder (ou non) le sens « naturel » d'Apple sur le trackpad.
+**Scroll for Mac** is a tiny menu bar app that **makes your mouse wheel scroll the Windows way**, while letting you keep (or not) Apple's "natural" scrolling on the trackpad.
 
-- Environ 200 lignes de Swift, lisibles et commentées, dans le dossier `Sources/`
-- Compilée **sur ton Mac**, à partir du code source : aucun binaire n'est téléchargé
-- Aucun accès réseau, aucune donnée enregistrée. L'appli voit uniquement les défilements, pas le clavier ni les clics
-- Se lance toute seule au démarrage du Mac
+- About 200 lines of readable, commented Swift in `Sources/`
+- Built **on your own Mac** from source: no binary to download
+- No network access, no data stored. The app only sees scroll events, not your keyboard or clicks
+- Starts automatically when you log in
 
 ---
 
 ## Installation (2 minutes)
 
-### 1. Installer les outils de compilation d'Apple (une seule fois)
+### 1. Install Apple's build tools (one time only)
 
-Ouvre le **Terminal** et tape :
+Open **Terminal** and run:
 
 ```bash
 xcode-select --install
 ```
 
-Une fenêtre s'ouvre : clique sur **Installer**. Ce sont les outils officiels d'Apple. Xcode complet n'est **pas** nécessaire.
+A window appears: click **Install**. These are Apple's official command line tools. You do **not** need the full Xcode.
 
-> Si tu vois « command line tools are already installed », c'est qu'ils sont déjà là. Passe à l'étape suivante.
+> If you see "command line tools are already installed", you already have them. Go to the next step.
 
-### 2. Récupérer le projet et lancer l'installation
+### 2. Get the project and run the installer
 
 ```bash
 git clone https://github.com/alex-menet/scroll-for-mac.git
@@ -31,106 +31,106 @@ cd scroll-for-mac
 ./install.sh
 ```
 
-Le script :
-1. compile le code avec `swiftc` ;
-2. crée `Scroll for Mac.app` et lui donne une signature locale (« ad hoc ») ;
-3. copie l'appli dans `~/Applications` et la lance.
+The script:
+1. compiles the code with `swiftc`;
+2. creates `Scroll for Mac.app` and gives it a local ("ad hoc") signature;
+3. copies the app to `~/Applications` and launches it.
 
-### 3. Donner l'autorisation Accessibilité
+### 3. Grant Accessibility permission
 
-Au premier lancement, macOS affiche une fenêtre. Va dans **Réglages Système → Confidentialité et sécurité → Accessibilité** et **active « Scroll for Mac »**.
+On first launch, macOS shows a prompt. Go to **System Settings → Privacy & Security → Accessibility** and **turn on "Scroll for Mac"**.
 
-Quelques secondes plus tard, le menu de l'icône ⇅ affiche **✅ Actif**. C'est prêt.
+A few seconds later, the ⇅ menu shows **✅ Active**. You're all set.
 
-> Cette autorisation est obligatoire. C'est elle qui permet à une appli de modifier les événements de la souris. Toutes les applis de ce genre (Scroll Reverser, Mos…) la demandent aussi.
-
----
-
-## Questions fréquentes
-
-### Est-ce qu'elle se lance toute seule quand j'allume le Mac ?
-
-**Oui.** Au premier lancement, l'appli s'ajoute d'elle-même à **Réglages Système → Général → Ouverture**. macOS peut afficher une notification pour te le signaler. Pour désactiver ce lancement automatique, décoche **« Lancer au démarrage du Mac »** dans le menu ⇅.
-
-> Sur macOS 12 (Monterey), cette option n'existe pas dans le menu. Ajoute l'appli à la main dans Préférences Système → Utilisateurs et groupes → Ouverture.
-
-### Faut-il la laisser ouverte ?
-
-**Oui, elle doit tourner en arrière-plan.** C'est elle qui inverse chaque défilement en direct. Si tu la quittes, le défilement revient au réglage normal de macOS.
-
-Elle reste discrète : pas de fenêtre, pas d'icône dans le Dock, juste le ⇅ dans la barre des menus. Elle ne travaille que quand tu fais défiler, et sa consommation est négligeable.
+> This permission is required. It is what allows an app to modify mouse events. Every app of this kind (Scroll Reverser, Mos…) asks for it too.
 
 ---
 
-## Utilisation
+## FAQ
 
-Clique sur l'icône **⇅** dans la barre des menus :
+### Does it start automatically when I turn on my Mac?
 
-| Option | Par défaut | Effet |
+**Yes.** On first launch, the app adds itself to **System Settings → General → Login Items**. macOS may show a notification about it. To turn this off, uncheck **"Launch at login"** in the ⇅ menu.
+
+> On macOS 12 (Monterey), this option is not in the menu. Add the app manually in System Preferences → Users & Groups → Login Items.
+
+### Does it need to stay open?
+
+**Yes, it has to run in the background.** It flips every scroll event live. If you quit it, scrolling goes back to the normal macOS setting.
+
+It stays out of the way: no window, no Dock icon, just the ⇅ in the menu bar. It only does work while you scroll, and its resource usage is negligible.
+
+---
+
+## Usage
+
+Click the **⇅** icon in the menu bar:
+
+| Option | Default | Effect |
 |---|---|---|
-| Inverser la souris (molette) | ✅ | La molette défile comme sous Windows |
-| Inverser le trackpad | ❌ | Coche-la pour que le trackpad défile aussi comme sous Windows |
-| Inverser aussi le défilement horizontal | ❌ | Applique aussi l'inversion au défilement gauche/droite |
-| Lancer au démarrage du Mac | ✅ | Démarre l'appli automatiquement à l'allumage |
+| Reverse mouse (wheel) | ✅ | The mouse wheel scrolls the Windows way |
+| Reverse trackpad | ❌ | Check it to make the trackpad scroll the Windows way too |
+| Also reverse horizontal scrolling | ❌ | Also applies the reversal to left/right scrolling |
+| Launch at login | ✅ | Starts the app automatically when you log in |
 
-Les réglages sont conservés d'un lancement à l'autre.
+Your settings are kept between launches.
 
-### ⚠️ À combiner avec le réglage de macOS
+### ⚠️ Works together with the macOS setting
 
-Scroll for Mac inverse le sens **par rapport au réglage de macOS**. Laisse donc **« Défilement naturel » activé** (c'est le réglage par défaut, dans Réglages Système → Trackpad → Défilement et zoom). Ensuite :
+Scroll for Mac reverses the direction **relative to the macOS setting**. So keep **"Natural scrolling" turned on** (the default, in System Settings → Trackpad → Scroll & Zoom). Then:
 
-- **Souris façon Windows, trackpad façon Mac** → coche seulement « Inverser la souris » (réglage par défaut) ;
-- **Tout façon Windows** → coche « Inverser la souris » et « Inverser le trackpad ».
-
----
-
-## Comment ça marche
-
-Tout se passe dans [`Sources/ScrollInverter.swift`](Sources/ScrollInverter.swift) :
-
-1. L'appli crée une **event tap** (`CGEvent.tapCreate`). C'est le mécanisme officiel de macOS pour intercepter des événements avant qu'ils n'arrivent aux autres applis. Elle écoute **uniquement** les événements `scrollWheel`.
-2. Pour chaque défilement, elle regarde le champ `scrollWheelEventIsContinuous` :
-   - `1` → défilement continu, au pixel près = **trackpad** (ou Magic Mouse) ;
-   - `0` → défilement par crans = **molette de souris**.
-3. Si l'option correspondante est cochée, elle inverse le signe des valeurs de déplacement (`DeltaAxis`, `PointDeltaAxis`, `FixedPtDeltaAxis`), puis laisse passer l'événement.
-
-Le lancement au démarrage utilise `SMAppService`, l'API officielle d'Apple pour les éléments d'ouverture (macOS 13 et versions suivantes).
-
-Les autres fichiers :
-- [`Sources/AppDelegate.swift`](Sources/AppDelegate.swift) : l'icône, le menu et le lancement au démarrage ;
-- [`Sources/main.swift`](Sources/main.swift) : le point d'entrée (appli sans fenêtre ni icône dans le Dock) ;
-- [`Info.plist`](Info.plist) : la carte d'identité de l'appli ;
-- [`install.sh`](install.sh) / [`uninstall.sh`](uninstall.sh) : les scripts d'installation et de désinstallation.
+- **Mouse like Windows, trackpad like Mac** → check only "Reverse mouse" (the default);
+- **Everything like Windows** → check both "Reverse mouse" and "Reverse trackpad".
 
 ---
 
-## Modifier l'appli
+## How it works
 
-Modifie le code dans `Sources/`, puis relance :
+Everything happens in [`Sources/ScrollInverter.swift`](Sources/ScrollInverter.swift):
+
+1. The app creates an **event tap** (`CGEvent.tapCreate`). It is the official macOS mechanism for intercepting events before they reach other apps. It listens **only** to `scrollWheel` events.
+2. For each scroll event, it checks the `scrollWheelEventIsContinuous` field:
+   - `1` → continuous, pixel-precise scrolling = **trackpad** (or Magic Mouse);
+   - `0` → scrolling in notches = **mouse wheel**.
+3. If the matching option is checked, it flips the sign of the scroll deltas (`DeltaAxis`, `PointDeltaAxis`, `FixedPtDeltaAxis`), then lets the event through.
+
+Launch at login uses `SMAppService`, Apple's official API for login items (macOS 13 and later).
+
+Other files:
+- [`Sources/AppDelegate.swift`](Sources/AppDelegate.swift): the menu bar icon, the menu and launch at login;
+- [`Sources/main.swift`](Sources/main.swift): the entry point (an app with no window and no Dock icon);
+- [`Info.plist`](Info.plist): the app's metadata;
+- [`install.sh`](install.sh) / [`uninstall.sh`](uninstall.sh): install and uninstall scripts.
+
+---
+
+## Customizing
+
+Edit the code in `Sources/`, then run again:
 
 ```bash
 ./install.sh
 ```
 
-> **Important :** chaque recompilation change la signature de l'appli. macOS la considère donc comme une nouvelle appli, et **il faut redonner l'autorisation Accessibilité** après chaque `./install.sh`. Le script remet l'ancienne autorisation à zéro pour éviter les doublons.
+> **Important:** every rebuild changes the app's signature. macOS treats it as a new app, so **you need to grant Accessibility permission again** after each `./install.sh`. The script resets the old permission to avoid duplicate entries.
 
-Quelques idées de modifications :
-- changer les réglages par défaut : les valeurs `default:` dans l'`enum Prefs` ;
-- n'inverser que certaines applis : récupérer l'appli au premier plan avec `NSWorkspace.shared.frontmostApplication` dans `tapCallback`.
+A few ideas:
+- change the default settings: the `default:` values in `enum Prefs`;
+- reverse scrolling only in some apps: get the frontmost app with `NSWorkspace.shared.frontmostApplication` in `tapCallback`.
 
 ---
 
-## Désinstaller
+## Uninstall
 
 ```bash
 ./uninstall.sh
 ```
 
-Le script arrête l'appli, la retire du lancement au démarrage, la supprime, efface ses réglages et retire son autorisation Accessibilité.
+The script quits the app, removes it from Login Items, deletes it, erases its settings and removes its Accessibility permission.
 
 ---
 
-## Limites connues
+## Known limitations
 
-- La **Magic Mouse** d'Apple envoie des défilements continus, comme un trackpad. Elle suit donc l'option « Inverser le trackpad ».
-- Fonctionne sur macOS 12 (Monterey) et versions suivantes, sur les Mac Intel comme sur les Mac Apple silicon. Le lancement automatique depuis le menu demande macOS 13 (Ventura) ou une version plus récente.
+- Apple's **Magic Mouse** sends continuous scroll events, like a trackpad. It therefore follows the "Reverse trackpad" option.
+- Works on macOS 12 (Monterey) and later, on both Intel and Apple silicon Macs. The launch-at-login menu option requires macOS 13 (Ventura) or later.

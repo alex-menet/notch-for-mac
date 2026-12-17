@@ -1,17 +1,17 @@
 import Cocoa
 import ServiceManagement
 
-/// L'icône dans la barre des menus et son menu.
+/// The menu bar icon and its menu.
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private var statusItem: NSStatusItem!
     private let statusLine = NSMenuItem(title: "", action: nil, keyEquivalent: "")
-    private let mouseItem = NSMenuItem(title: "Inverser la souris (molette)",
+    private let mouseItem = NSMenuItem(title: "Reverse mouse (wheel)",
                                        action: #selector(toggleMouse), keyEquivalent: "")
-    private let trackpadItem = NSMenuItem(title: "Inverser le trackpad",
+    private let trackpadItem = NSMenuItem(title: "Reverse trackpad",
                                           action: #selector(toggleTrackpad), keyEquivalent: "")
-    private let horizontalItem = NSMenuItem(title: "Inverser aussi le défilement horizontal",
+    private let horizontalItem = NSMenuItem(title: "Also reverse horizontal scrolling",
                                             action: #selector(toggleHorizontal), keyEquivalent: "")
-    private let loginItem = NSMenuItem(title: "Lancer au démarrage du Mac",
+    private let loginItem = NSMenuItem(title: "Launch at login",
                                        action: #selector(toggleLaunchAtLogin), keyEquivalent: "")
     private var retryTimer: Timer?
 
@@ -40,18 +40,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         menu.addItem(.separator())
         loginItem.target = self
         menu.addItem(loginItem)
-        let settings = NSMenuItem(title: "Ouvrir les réglages Accessibilité…",
+        let settings = NSMenuItem(title: "Open Accessibility Settings…",
                                   action: #selector(openAccessibilitySettings), keyEquivalent: "")
         settings.target = self
         menu.addItem(settings)
-        menu.addItem(NSMenuItem(title: "Quitter Scroll for Mac",
+        menu.addItem(NSMenuItem(title: "Quit Scroll for Mac",
                                 action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
         statusItem.menu = menu
 
         enableLaunchAtLoginOnFirstRun()
 
-        // Demande l'autorisation (macOS affiche sa fenêtre la 1re fois),
-        // puis réessaie toutes les 2 s tant qu'elle n'est pas accordée.
+        // Ask for permission (macOS shows its prompt the first time),
+        // then retry every 2 s until it is granted.
         _ = ScrollInverter.hasPermission(prompt: true)
         tryStart()
         if !ScrollInverter.isRunning {
@@ -72,8 +72,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func refreshMenu() {
         statusLine.title = ScrollInverter.isRunning
-            ? "✅ Actif"
-            : "⚠️ En attente de l'autorisation Accessibilité"
+            ? "✅ Active"
+            : "⚠️ Waiting for Accessibility permission"
         mouseItem.state = Prefs.invertMouse ? .on : .off
         trackpadItem.state = Prefs.invertTrackpad ? .on : .off
         horizontalItem.state = Prefs.invertHorizontal ? .on : .off
@@ -81,14 +81,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if #available(macOS 13.0, *) {
             loginItem.state = SMAppService.mainApp.status == .enabled ? .on : .off
         } else {
-            loginItem.isHidden = true // macOS 12 : à faire à la main (voir README)
+            loginItem.isHidden = true // macOS 12: set it up manually (see README)
         }
     }
 
-    // MARK: - Lancement au démarrage
+    // MARK: - Launch at login
 
-    /// Au tout premier lancement, l'appli s'ajoute d'elle-même aux
-    /// « Ouverture » de macOS. Ensuite, c'est toi qui décides via le menu.
+    /// On the very first launch, the app adds itself to the macOS
+    /// Login Items. After that, you decide from the menu.
     private func enableLaunchAtLoginOnFirstRun() {
         guard #available(macOS 13.0, *) else { return }
         let key = "didSetUpLaunchAtLogin"
@@ -107,7 +107,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 try service.register()
             }
         } catch {
-            // Si macOS demande une validation manuelle, on ouvre le bon réglage.
+            // If macOS needs manual approval, open the right settings pane.
             SMAppService.openSystemSettingsLoginItems()
         }
         if service.status == .requiresApproval {
@@ -116,7 +116,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         refreshMenu()
     }
 
-    // MARK: - Actions du menu
+    // MARK: - Menu actions
 
     @objc private func toggleMouse() { Prefs.invertMouse.toggle(); refreshMenu() }
     @objc private func toggleTrackpad() { Prefs.invertTrackpad.toggle(); refreshMenu() }
