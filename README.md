@@ -26,7 +26,7 @@ Une fenêtre s'ouvre : clique sur **Installer**. Ce sont les outils officiels d'
 ### 2. Récupérer le projet et lancer l'installation
 
 ```bash
-git clone https://github.com/TON-PSEUDO/scroll-for-mac.git
+git clone https://github.com/alex-menet/scroll-for-mac.git
 cd scroll-for-mac
 ./install.sh
 ```
