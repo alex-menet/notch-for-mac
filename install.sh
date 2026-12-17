@@ -27,7 +27,7 @@ cp Info.plist "$APP/Contents/Info.plist"
 echo "✍️  Signing locally (ad hoc, no developer account needed)…"
 codesign --force --sign - "$APP"
 
-echo "📦 Installing to $DEST_DIR…"
+echo "📦 Installing to ${DEST_DIR}…"
 pkill -x "$EXECUTABLE" 2>/dev/null || true
 mkdir -p "$DEST_DIR"
 rm -rf "$DEST_DIR/$APP_NAME.app"
