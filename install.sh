@@ -1,11 +1,12 @@
 #!/bin/bash
-# Compile ScrollFlip à partir du code source et l'installe dans ~/Applications.
+# Compile Scroll for Mac à partir du code source et l'installe dans ~/Applications.
 # Rien n'est téléchargé : tout est compilé localement avec le compilateur Swift d'Apple.
 set -euo pipefail
 cd "$(dirname "$0")"
 
-APP_NAME="ScrollFlip"
-BUNDLE_ID="local.scrollflip"
+APP_NAME="Scroll for Mac"
+EXECUTABLE="ScrollForMac"
+BUNDLE_ID="local.scrollformac"
 BUILD_DIR="build"
 APP="$BUILD_DIR/$APP_NAME.app"
 DEST_DIR="$HOME/Applications"
@@ -20,14 +21,14 @@ fi
 echo "🔨 Compilation…"
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
-swiftc -O -swift-version 5 Sources/*.swift -o "$APP/Contents/MacOS/$APP_NAME"
+swiftc -O -swift-version 5 Sources/*.swift -o "$APP/Contents/MacOS/$EXECUTABLE"
 cp Info.plist "$APP/Contents/Info.plist"
 
 echo "✍️  Signature locale (ad hoc, sans compte développeur)…"
 codesign --force --sign - "$APP"
 
 echo "📦 Installation dans $DEST_DIR…"
-pkill -x "$APP_NAME" 2>/dev/null || true
+pkill -x "$EXECUTABLE" 2>/dev/null || true
 mkdir -p "$DEST_DIR"
 rm -rf "$DEST_DIR/$APP_NAME.app"
 cp -R "$APP" "$DEST_DIR/"
@@ -41,6 +42,6 @@ echo "🚀 Lancement…"
 open "$DEST_DIR/$APP_NAME.app"
 
 echo ""
-echo "✅ ScrollFlip est installé (icône ⇅ dans la barre des menus)."
-echo "   macOS va te demander l'autorisation Accessibilité : active ScrollFlip"
+echo "✅ Scroll for Mac est installé (icône ⇅ dans la barre des menus)."
+echo "   macOS va te demander l'autorisation Accessibilité : active « Scroll for Mac »"
 echo "   dans Réglages Système → Confidentialité et sécurité → Accessibilité."

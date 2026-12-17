@@ -3,19 +3,19 @@
 <plist version="1.0">
 <dict>
     <key>CFBundleExecutable</key>
-    <string>ScrollFlip</string>
+    <string>ScrollForMac</string>
     <key>CFBundleIdentifier</key>
-    <string>local.scrollflip</string>
+    <string>local.scrollformac</string>
     <key>CFBundleName</key>
-    <string>ScrollFlip</string>
+    <string>Scroll for Mac</string>
     <key>CFBundleDisplayName</key>
-    <string>ScrollFlip</string>
+    <string>Scroll for Mac</string>
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleShortVersionString</key>
-    <string>1.0</string>
+    <string>1.1</string>
     <key>CFBundleVersion</key>
-    <string>1</string>
+    <string>2</string>
     <key>LSMinimumSystemVersion</key>
     <string>12.0</string>
     <key>LSUIElement</key>
