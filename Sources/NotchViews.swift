@@ -235,7 +235,25 @@ struct ExpandedView: View {
     @AppStorage(Keys.shelfEnabled) private var shelfEnabled = true
     @State private var dropTargeted = false
 
-    private var tabs: [PanelTab] { shelfEnabled ? PanelTab.allCases : [.home, .tools] }
+    @ObservedObject private var layoutStore = NotchLayoutStore.shared
+
+    private struct TabItem: Identifiable {
+        let id: String
+        let name: String
+        let symbol: String
+    }
+
+    /// Every tab, the shelf last.
+    private var tabs: [TabItem] {
+        var list = layoutStore.config.pages.map { TabItem(id: $0.id, name: $0.name, symbol: $0.symbol) }
+        if shelfEnabled { list.append(TabItem(id: PanelTab.shelf, name: "Shelf", symbol: "tray.full.fill")) }
+        return list
+    }
+
+    /// The tab to show (falls back to the first one if it was deleted).
+    private var currentTab: String {
+        tabs.contains(where: { $0.id == model.tab }) ? model.tab : (tabs.first?.id ?? PanelTab.shelf)
+    }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -244,17 +262,18 @@ struct ExpandedView: View {
             Color.clear.frame(height: model.notchSize.height)
 
             HStack(spacing: 4) {
-                ForEach(tabs, id: \.self) { tab in
-                    Button { model.tab = tab } label: {
+                ForEach(tabs) { tab in
+                    let selected = currentTab == tab.id
+                    Button { model.tab = tab.id } label: {
                         Image(systemName: tab.symbol)
                             .font(.system(size: 11, weight: .semibold))
-                            .foregroundColor(model.tab == tab ? .black : .white.opacity(0.75))
+                            .foregroundColor(selected ? .black : .white.opacity(0.75))
                             .frame(width: 30, height: 22)
-                            .background(Capsule().fill(model.tab == tab ? accent : Color.white.opacity(0.08)))
+                            .background(Capsule().fill(selected ? accent : Color.white.opacity(0.08)))
                             .contentShape(Capsule())
                     }
                     .buttonStyle(.plain)
-                    .help(tab.rawValue.capitalized)
+                    .help(tab.name)
                 }
                 Spacer()
                 if let percent = battery.percent {
@@ -282,13 +301,10 @@ struct ExpandedView: View {
             .frame(height: 28)
 
             Group {
-                switch model.tab {
-                case .home:
-                    NotchPageView(page: .home, accent: accent)
-                case .tools:
-                    NotchPageView(page: .tools, accent: accent)
-                case .shelf:
+                if currentTab == PanelTab.shelf {
                     ShelfPage(accent: accent, targeted: dropTargeted)
+                } else {
+                    NotchPageView(pageID: currentTab, accent: accent)
                 }
             }
             .frame(maxHeight: .infinity, alignment: .top)
@@ -298,7 +314,7 @@ struct ExpandedView: View {
         }
         .onDrop(of: [.fileURL], isTargeted: $dropTargeted) { providers in
             guard shelfEnabled else { return false }
-            model.tab = .shelf
+            model.tab = PanelTab.shelf
             for provider in providers {
                 _ = provider.loadObject(ofClass: URL.self) { url, _ in
                     guard let url else { return }
@@ -308,7 +324,7 @@ struct ExpandedView: View {
             return true
         }
         .onChange(of: dropTargeted) { _, targeted in
-            if targeted && shelfEnabled { model.tab = .shelf }
+            if targeted && shelfEnabled { model.tab = PanelTab.shelf }
         }
     }
 

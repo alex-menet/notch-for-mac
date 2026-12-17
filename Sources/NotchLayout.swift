@@ -3,15 +3,17 @@ import SwiftUI
 // ─────────────────────────────────────────────────────────────────────────────
 // Customizable notch pages.
 //
-// The open notch has two pages (Home and Tools). Each page has three columns:
-// left (wide), middle and right. Each column holds a list of widgets, in order.
-// The layout is edited by drag and drop in Settings → Layout and saved in the
-// app's settings as JSON.
+// The open notch shows tabs. Each tab is a page with three columns (left,
+// middle, right), and each column holds a list of widgets, in order. Tabs can
+// be added, renamed, given an icon, reordered and removed. Everything is edited
+// by drag and drop in Settings → Layout and saved as JSON in the settings.
+// (The Shelf tab, for dropped files, is separate and can be turned off.)
 // ─────────────────────────────────────────────────────────────────────────────
 
 /// Everything that can be placed in the notch.
 enum NotchWidget: String, Codable, CaseIterable, Identifiable {
     case nowPlaying, volume, ai, notifications, clock, calendar, weather, timer, system
+    case quickSettings, activityChart, battery
 
     var id: String { rawValue }
 
@@ -26,6 +28,9 @@ enum NotchWidget: String, Codable, CaseIterable, Identifiable {
         case .weather: return "Weather"
         case .timer: return "Pomodoro timer"
         case .system: return "CPU, memory & temperature"
+        case .quickSettings: return "Quick settings"
+        case .activityChart: return "Activity chart"
+        case .battery: return "Battery"
         }
     }
 
@@ -40,14 +45,11 @@ enum NotchWidget: String, Codable, CaseIterable, Identifiable {
         case .weather: return "cloud.sun.fill"
         case .timer: return "timer"
         case .system: return "cpu"
+        case .quickSettings: return "switch.2"
+        case .activityChart: return "chart.xyaxis.line"
+        case .battery: return "battery.75"
         }
     }
-}
-
-enum NotchPage: String, Codable, CaseIterable, Identifiable {
-    case home, tools
-    var id: String { rawValue }
-    var title: String { self == .home ? "Home" : "Tools" }
 }
 
 enum NotchColumn: Int, Codable, CaseIterable, Identifiable {
@@ -62,37 +64,27 @@ enum NotchColumn: Int, Codable, CaseIterable, Identifiable {
     }
 }
 
-/// Where every widget goes. Each widget appears at most once.
-struct NotchLayoutConfig: Codable, Equatable {
-    /// [page: [column: widgets]] stored with string keys for JSON.
-    var pages: [String: [[NotchWidget]]]
+/// One tab of the open notch.
+struct NotchPageConfig: Codable, Identifiable, Equatable {
+    var id: String
+    var name: String
+    var symbol: String
+    var columns: [[NotchWidget]]
 
-    static let standard = NotchLayoutConfig(pages: [
-        NotchPage.home.rawValue: [[.nowPlaying], [], [.volume, .ai, .notifications]],
-        NotchPage.tools.rawValue: [[.clock, .calendar, .weather], [.timer], [.system]],
-    ])
-
-    func widgets(_ page: NotchPage, _ column: NotchColumn) -> [NotchWidget] {
-        let columns = pages[page.rawValue] ?? []
-        return columns.indices.contains(column.rawValue) ? columns[column.rawValue] : []
+    func widgets(_ column: NotchColumn) -> [NotchWidget] {
+        columns.indices.contains(column.rawValue) ? columns[column.rawValue] : []
     }
 
-    var placed: Set<NotchWidget> {
-        Set(pages.values.flatMap { $0.flatMap { $0 } })
-    }
+    var placed: Set<NotchWidget> { Set(columns.flatMap { $0 }) }
 
-    /// Removes a widget from wherever it is.
     mutating func remove(_ widget: NotchWidget) {
-        for (key, columns) in pages {
-            pages[key] = columns.map { $0.filter { $0 != widget } }
-        }
+        columns = columns.map { $0.filter { $0 != widget } }
     }
 
     /// Moves (or adds) a widget to a column, before `before` if given, else at the end.
-    mutating func place(_ widget: NotchWidget, page: NotchPage, column: NotchColumn, before: NotchWidget? = nil) {
+    mutating func place(_ widget: NotchWidget, column: NotchColumn, before: NotchWidget? = nil) {
         if widget == before { return }
         remove(widget)
-        var columns = pages[page.rawValue] ?? [[], [], []]
         while columns.count < NotchColumn.allCases.count { columns.append([]) }
         var list = columns[column.rawValue]
         if let before, let index = list.firstIndex(of: before) {
@@ -101,29 +93,83 @@ struct NotchLayoutConfig: Codable, Equatable {
             list.append(widget)
         }
         columns[column.rawValue] = list
-        pages[page.rawValue] = columns
+    }
+}
+
+/// Icons offered for tabs.
+let notchTabSymbols = ["house.fill", "square.grid.2x2.fill", "gauge.with.dots.needle.67percent", "music.note",
+                       "sparkles", "calendar", "cloud.sun.fill", "timer", "chart.xyaxis.line", "switch.2",
+                       "star.fill", "heart.fill", "bolt.fill", "leaf.fill", "gamecontroller.fill", "briefcase.fill"]
+
+struct NotchLayoutConfig: Codable, Equatable {
+    var pages: [NotchPageConfig]
+
+    static let standard = NotchLayoutConfig(pages: [
+        NotchPageConfig(id: "home", name: "Home", symbol: "house.fill",
+                        columns: [[.nowPlaying], [], [.volume, .ai, .notifications]]),
+        NotchPageConfig(id: "tools", name: "Tools", symbol: "square.grid.2x2.fill",
+                        columns: [[.clock, .calendar, .weather], [.timer], [.system]]),
+    ])
+
+    func page(_ id: String) -> NotchPageConfig? { pages.first { $0.id == id } }
+
+    mutating func update(_ id: String, _ change: (inout NotchPageConfig) -> Void) {
+        guard let index = pages.firstIndex(where: { $0.id == id }) else { return }
+        change(&pages[index])
     }
 }
 
 /// Loads and saves the layout. Shared by the notch and the editor.
 final class NotchLayoutStore: ObservableObject {
     static let shared = NotchLayoutStore()
-    private let key = "notchLayout"
+    private let key = "notchLayout.v2"
+    static let maxPages = 6
 
     @Published var config: NotchLayoutConfig {
         didSet { save() }
     }
 
     private init() {
-        if let data = UserDefaults.standard.data(forKey: key),
-           let saved = try? JSONDecoder().decode(NotchLayoutConfig.self, from: data) {
+        let defaults = UserDefaults.standard
+        if let data = defaults.data(forKey: key),
+           let saved = try? JSONDecoder().decode(NotchLayoutConfig.self, from: data), !saved.pages.isEmpty {
             config = saved
+        } else if let old = defaults.data(forKey: "notchLayout"),
+                  let legacy = try? JSONDecoder().decode([String: [String: [[NotchWidget]]]].self, from: old),
+                  let pages = legacy["pages"] {
+            // First version: fixed Home and Tools pages.
+            var migrated = NotchLayoutConfig.standard
+            for index in migrated.pages.indices {
+                if let columns = pages[migrated.pages[index].id] { migrated.pages[index].columns = columns }
+            }
+            config = migrated
         } else {
             config = .standard
         }
     }
 
     func reset() { config = .standard }
+
+    @discardableResult
+    func addPage() -> String? {
+        guard config.pages.count < Self.maxPages else { return nil }
+        let id = UUID().uuidString
+        config.pages.append(NotchPageConfig(id: id, name: "Tab \(config.pages.count + 1)",
+                                            symbol: "star.fill", columns: [[], [], []]))
+        return id
+    }
+
+    func removePage(_ id: String) {
+        guard config.pages.count > 1 else { return }
+        config.pages.removeAll { $0.id == id }
+    }
+
+    func movePage(_ id: String, by offset: Int) {
+        guard let index = config.pages.firstIndex(where: { $0.id == id }) else { return }
+        let target = index + offset
+        guard config.pages.indices.contains(target) else { return }
+        config.pages.swapAt(index, target)
+    }
 
     private func save() {
         if let data = try? JSONEncoder().encode(config) {
@@ -141,18 +187,20 @@ struct NotchPageView: View {
         var id: Int { column.rawValue }
     }
 
-    let page: NotchPage
+    let pageID: String
     let accent: Color
     @ObservedObject private var store = NotchLayoutStore.shared
 
     var body: some View {
-        let columns = NotchColumn.allCases.map { Entry(column: $0, widgets: store.config.widgets(page, $0)) }
+        let page = store.config.page(pageID) ?? store.config.pages.first
+        let columns = NotchColumn.allCases
+            .map { Entry(column: $0, widgets: page?.widgets($0) ?? []) }
             .filter { !$0.widgets.isEmpty }
         // The first column is wide; if it is empty, the last one takes the free space.
         let wide = columns.contains(where: { $0.column == .left }) ? NotchColumn.left : columns.last?.column
 
         if columns.isEmpty {
-            Text("This page is empty. Add items in Settings → Layout.")
+            Text("This tab is empty. Add items in Settings → Layout.")
                 .font(.system(size: 11)).foregroundColor(.white.opacity(0.5))
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
@@ -197,6 +245,9 @@ struct NotchWidgetView: View {
         case .weather: if weatherEnabled { WeatherWidget() }
         case .timer: TimerWidget(accent: accent)
         case .system: if statsEnabled { SystemWidget(accent: accent) }
+        case .quickSettings: QuickSettingsWidget(accent: accent)
+        case .activityChart: if statsEnabled { ActivityChartWidget() }
+        case .battery: BatteryWidget(accent: accent)
         }
     }
 }
@@ -385,11 +436,31 @@ struct WeatherWidget: View {
 struct TimerWidget: View {
     let accent: Color
     @ObservedObject private var timer = FocusTimer.shared
+    @AppStorage(Keys.pomodoroFocusMinutes) private var focusMinutes = 25.0
+    @AppStorage(Keys.pomodoroBreakMinutes) private var breakMinutes = 5.0
+    @State private var editing = false
 
     var body: some View {
         VStack(spacing: 6) {
-            Text(timer.phase.rawValue.uppercased())
-                .font(.system(size: 9, weight: .bold)).foregroundColor(.white.opacity(0.45))
+            HStack(spacing: 4) {
+                Text(editing ? "TIMER SETTINGS" : timer.phase.rawValue.uppercased())
+                    .font(.system(size: 9, weight: .bold)).foregroundColor(.white.opacity(0.45))
+                Button { editing.toggle() } label: {
+                    Image(systemName: editing ? "checkmark.circle.fill" : "slider.horizontal.3")
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundColor(editing ? accent : .white.opacity(0.5))
+                        .frame(width: 18, height: 16).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help(editing ? "Done" : "Change the durations")
+            }
+            if editing { settings } else { ring }
+        }
+        .frame(maxWidth: .infinity)
+    }
+
+    private var ring: some View {
+        VStack(spacing: 6) {
             TimelineView(.periodic(from: .now, by: 0.5)) { context in
                 let remaining = timer.remaining(at: context.date)
                 ZStack {
@@ -409,7 +480,44 @@ struct TimerWidget: View {
                 smallButton("forward.end.fill") { timer.skip() }
             }
         }
-        .frame(maxWidth: .infinity)
+    }
+
+    private var settings: some View {
+        VStack(spacing: 8) {
+            stepper("Focus", value: $focusMinutes, range: 5...120, step: 5)
+            stepper("Break", value: $breakMinutes, range: 1...60, step: 1)
+            HStack(spacing: 6) {
+                preset("25/5", 25, 5)
+                preset("50/10", 50, 10)
+                preset("90/15", 90, 15)
+            }
+            Text("Applies from the next start or reset.")
+                .font(.system(size: 9)).foregroundColor(.white.opacity(0.45))
+                .multilineTextAlignment(.center)
+        }
+    }
+
+    private func stepper(_ title: String, value: Binding<Double>, range: ClosedRange<Double>, step: Double) -> some View {
+        HStack(spacing: 4) {
+            Text(title).foregroundColor(.white.opacity(0.7)).frame(width: 36, alignment: .leading)
+            smallButton("minus") { value.wrappedValue = max(range.lowerBound, value.wrappedValue - step) }
+            Text("\(value.wrappedValue.safeInt) min").foregroundColor(.white).monospacedDigit()
+                .frame(width: 46)
+            smallButton("plus") { value.wrappedValue = min(range.upperBound, value.wrappedValue + step) }
+        }
+    }
+
+    private func preset(_ label: String, _ focus: Double, _ rest: Double) -> some View {
+        Button {
+            focusMinutes = focus
+            breakMinutes = rest
+        } label: {
+            Text(label).font(.system(size: 10, weight: .semibold))
+                .foregroundColor(focusMinutes == focus && breakMinutes == rest ? .black : .white)
+                .padding(.horizontal, 6).padding(.vertical, 2)
+                .background(Capsule().fill(focusMinutes == focus && breakMinutes == rest ? accent : Color.white.opacity(0.1)))
+        }
+        .buttonStyle(.plain)
     }
 }
 
@@ -452,85 +560,254 @@ struct SystemWidget: View {
     }
 }
 
+/// Switches for the main features, right in the notch.
+struct QuickSettingsWidget: View {
+    let accent: Color
+    @AppStorage(Keys.showMusicActivity) private var music = true
+    @AppStorage(Keys.switcherEnabled) private var switcher = true
+    @AppStorage(Keys.dockPreviewsEnabled) private var dock = true
+    @AppStorage(Keys.scrollEnabled) private var scroll = true
+    @AppStorage(Keys.notificationsEnabled) private var notifications = false
+    @AppStorage(Keys.aiWings) private var aiWings = true
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            sectionTitle("QUICK SETTINGS")
+            toggle("Music in the notch", "music.note", $music)
+            toggle("Cmd+Tab previews", "rectangle.on.rectangle", $switcher)
+            toggle("Dock previews", "dock.rectangle", $dock)
+            toggle("Reverse scrolling", "arrow.up.arrow.down", $scroll)
+            toggle("Notifications", "bell.fill", $notifications)
+            toggle("AI next to the notch", "sparkles", $aiWings)
+        }
+    }
+
+    private func toggle(_ title: String, _ symbol: String, _ value: Binding<Bool>) -> some View {
+        Button { value.wrappedValue.toggle() } label: {
+            HStack(spacing: 6) {
+                Image(systemName: symbol).frame(width: 16).foregroundColor(.white.opacity(0.7))
+                Text(title).foregroundColor(.white.opacity(0.85)).lineLimit(1)
+                Spacer(minLength: 4)
+                Capsule().fill(value.wrappedValue ? accent : Color.white.opacity(0.18))
+                    .frame(width: 22, height: 12)
+                    .overlay(Circle().fill(Color.white).frame(width: 9)
+                        .offset(x: value.wrappedValue ? 5 : -5))
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+/// Processor use and temperature over the last hour.
+struct ActivityChartWidget: View {
+    @ObservedObject private var stats = SystemStats.shared
+
+    var body: some View {
+        let from = Date().addingTimeInterval(-3600)
+        let samples = stats.history.filter { $0.date >= from }.sorted { $0.date < $1.date }
+        let cpu = samples.map { LineChart.Point(date: $0.date, value: $0.cpu) }.filter { $0.value.isFinite }
+        let temp = samples.compactMap { s in s.cpuTemp.map { LineChart.Point(date: s.date, value: $0) } }
+            .filter { $0.value.isFinite }
+        VStack(alignment: .leading, spacing: 4) {
+            sectionTitle("LAST HOUR")
+            if cpu.count < 2 {
+                Text("Collecting data…").foregroundColor(.white.opacity(0.5))
+            } else {
+                Sparkline(points: cpu, color: .blue, start: from, end: Date()).frame(height: 30)
+                Sparkline(points: temp, color: .orange, start: from, end: Date()).frame(height: 30)
+                HStack(spacing: 10) {
+                    Label("CPU \((cpu.last?.value ?? 0).safeInt)%", systemImage: "circle.fill")
+                        .foregroundColor(.blue)
+                    if let t = temp.last {
+                        Label("\(t.value.safeInt)°C", systemImage: "circle.fill").foregroundColor(.orange)
+                    }
+                }
+                .font(.system(size: 9))
+                .labelStyle(.titleAndIcon)
+            }
+        }
+    }
+}
+
+/// A tiny line with no axes.
+struct Sparkline: View {
+    let points: [LineChart.Point]
+    let color: Color
+    let start: Date
+    let end: Date
+
+    var body: some View {
+        GeometryReader { geo in
+            let values = points.map(\.value)
+            let low = values.min() ?? 0
+            let high = max((values.max() ?? 1), low + 1)
+            let span = max(end.timeIntervalSince(start), 60)
+            Path { p in
+                var first = true
+                for point in points {
+                    let x = geo.size.width * CGFloat(min(max(point.date.timeIntervalSince(start) / span, 0), 1))
+                    let y = geo.size.height * CGFloat(1 - (point.value - low) / (high - low))
+                    guard x.isFinite, y.isFinite else { continue }
+                    if first { p.move(to: CGPoint(x: x, y: y)); first = false } else { p.addLine(to: CGPoint(x: x, y: y)) }
+                }
+            }
+            .stroke(color, style: StrokeStyle(lineWidth: 1.5, lineCap: .round, lineJoin: .round))
+        }
+    }
+}
+
+struct BatteryWidget: View {
+    let accent: Color
+    @ObservedObject private var battery = BatteryMonitor.shared
+    @ObservedObject private var stats = SystemStats.shared
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            sectionTitle("BATTERY")
+            if let percent = battery.percent {
+                HStack(spacing: 6) {
+                    Image(systemName: battery.charging ? "battery.100.bolt" : "battery.75")
+                        .foregroundColor(percent <= 20 && !battery.charging ? .red : .white)
+                    Text("\(percent)%").font(.system(size: 13, weight: .semibold)).foregroundColor(.white)
+                    Text(battery.charging ? "charging" : battery.pluggedIn ? "plugged in" : "on battery")
+                        .foregroundColor(.white.opacity(0.6))
+                }
+                LevelBar(value: Double(percent) / 100, color: percent <= 20 ? .red : accent).frame(height: 4)
+                if let t = stats.sensors.average(.battery), t.isFinite {
+                    Text("\(t.safeInt)°C").foregroundColor(.white.opacity(0.6))
+                }
+            } else {
+                Text("No battery").foregroundColor(.white.opacity(0.5))
+            }
+        }
+    }
+}
+
 // MARK: - Settings → Layout (drag and drop editor)
 
 struct LayoutPane: View {
     @ObservedObject private var store = NotchLayoutStore.shared
     @AppStorage(Keys.accent) private var accentRaw = AccentChoice.white.rawValue
-    @State private var page: NotchPage = .home
+    @State private var pageID = NotchLayoutConfig.standard.pages[0].id
+    @State private var confirmDelete = false
+
+    private var page: NotchPageConfig? {
+        store.config.page(pageID) ?? store.config.pages.first
+    }
 
     var body: some View {
         let accent = AccentChoice.from(accentRaw).color
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
-                HStack {
-                    Picker("Page", selection: $page) {
-                        ForEach(NotchPage.allCases) { Text($0.title).tag($0) }
-                    }
-                    .pickerStyle(.segmented)
-                    .labelsHidden()
-                    .frame(width: 220)
-                    Spacer()
-                    Button("Reset to default") { store.reset() }
-                }
+                tabBar
+                if let page {
+                    tabSettings(page)
 
-                Hint("Drag items into a column of the notch, or onto another item to put it before it. Drag an item back to \"Available\" (or click ✕) to remove it.")
+                    Hint("Drag items into a column of the notch, or onto another item to put it before it. Drag an item back to \"Available\" (or click ✕) to remove it from this tab.")
 
-                // Editable map of the page
-                HStack(alignment: .top, spacing: 10) {
-                    ForEach(NotchColumn.allCases) { column in
-                        columnEditor(column)
-                    }
-                }
-                .padding(12)
-                .background(RoundedRectangle(cornerRadius: 22).fill(Color.black))
-
-                // Items not placed anywhere yet
-                VStack(alignment: .leading, spacing: 8) {
-                    Text("Available").font(.headline)
-                    let unused = NotchWidget.allCases.filter { !store.config.placed.contains($0) }
-                    FlowRow(items: unused) { widget in chip(widget, removable: false) }
-                        .frame(maxWidth: .infinity, minHeight: 44, alignment: .topLeading)
-                        .padding(8)
-                        .background(RoundedRectangle(cornerRadius: 10).strokeBorder(Color.secondary.opacity(0.3),
-                                                                                    style: StrokeStyle(lineWidth: 1, dash: [4])))
-                        .dropDestination(for: String.self) { items, _ in
-                            for raw in items { if let w = NotchWidget(rawValue: raw) { store.config.remove(w) } }
-                            return true
+                    HStack(alignment: .top, spacing: 10) {
+                        ForEach(NotchColumn.allCases) { column in
+                            columnEditor(column, page: page)
                         }
-                    if unused.isEmpty {
-                        Text("Everything is placed.").font(.caption).foregroundColor(.secondary)
+                    }
+                    .padding(12)
+                    .background(RoundedRectangle(cornerRadius: 22).fill(Color.black))
+
+                    available(page)
+
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("Preview").font(.headline)
+                        NotchPageView(pageID: page.id, accent: accent)
+                            .padding(.horizontal, 22).padding(.vertical, 14)
+                            .frame(width: 560, height: 170, alignment: .topLeading)
+                            .background(RoundedRectangle(cornerRadius: 24).fill(Color.black))
+                            .environment(\.colorScheme, .dark)
+                            .allowsHitTesting(false)
                     }
                 }
-
-                // Live preview with real data
-                VStack(alignment: .leading, spacing: 8) {
-                    Text("Preview").font(.headline)
-                    NotchPageView(page: page, accent: accent)
-                        .padding(.horizontal, 22).padding(.vertical, 14)
-                        .frame(width: 560, height: 170, alignment: .topLeading)
-                        .background(RoundedRectangle(cornerRadius: 24).fill(Color.black))
-                        .environment(\.colorScheme, .dark)
-                        .allowsHitTesting(false)
+                HStack {
+                    Hint("Each column has room for about two or three items. Items turned off in their own settings (AI, notifications, calendar, weather, statistics) stay hidden.")
+                    Spacer()
+                    Button("Reset all tabs") {
+                        store.reset()
+                        pageID = store.config.pages[0].id
+                    }
                 }
-
-                Hint("Each column has room for about two or three items. Items turned off in their own settings (AI, notifications, calendar, weather, statistics) stay hidden.")
             }
             .padding(20)
         }
     }
 
-    private func columnEditor(_ column: NotchColumn) -> some View {
-        let widgets = store.config.widgets(page, column)
-        return VStack(alignment: .leading, spacing: 6) {
+    // MARK: Tabs
+
+    private var tabBar: some View {
+        HStack(spacing: 6) {
+            ForEach(store.config.pages) { tab in
+                Button { pageID = tab.id } label: {
+                    Label(tab.name, systemImage: tab.symbol)
+                        .padding(.horizontal, 10).padding(.vertical, 5)
+                        .foregroundColor(tab.id == page?.id ? .white : .primary)
+                        .background(Capsule().fill(tab.id == page?.id ? Color.accentColor : Color.secondary.opacity(0.12)))
+                }
+                .buttonStyle(.plain)
+            }
+            Button {
+                if let id = store.addPage() { pageID = id }
+            } label: {
+                Label("Add tab", systemImage: "plus")
+            }
+            .disabled(store.config.pages.count >= NotchLayoutStore.maxPages)
+            Spacer()
+        }
+    }
+
+    private func tabSettings(_ page: NotchPageConfig) -> some View {
+        HStack(spacing: 10) {
+            TextField("Name", text: Binding(
+                get: { page.name },
+                set: { newName in store.config.update(page.id) { $0.name = String(newName.prefix(20)) } }))
+                .textFieldStyle(.roundedBorder)
+                .frame(width: 160)
+            Menu {
+                ForEach(notchTabSymbols, id: \.self) { symbol in
+                    Button { store.config.update(page.id) { $0.symbol = symbol } } label: {
+                        Label(symbol, systemImage: symbol)
+                    }
+                }
+            } label: {
+                Image(systemName: page.symbol)
+            }
+            .frame(width: 60)
+            .help("Icon")
+            Button { store.movePage(page.id, by: -1) } label: { Image(systemName: "arrow.left") }
+                .help("Move left")
+            Button { store.movePage(page.id, by: 1) } label: { Image(systemName: "arrow.right") }
+                .help("Move right")
+            Spacer()
+            Button("Delete tab", role: .destructive) { confirmDelete = true }
+                .disabled(store.config.pages.count <= 1)
+                .confirmationDialog("Delete the tab \"\(page.name)\"?", isPresented: $confirmDelete) {
+                    Button("Delete", role: .destructive) {
+                        store.removePage(page.id)
+                        pageID = store.config.pages[0].id
+                    }
+                }
+        }
+    }
+
+    // MARK: Columns
+
+    private func columnEditor(_ column: NotchColumn, page: NotchPageConfig) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
             Text(column.title.uppercased())
                 .font(.system(size: 9, weight: .bold)).foregroundColor(.white.opacity(0.5))
-            ForEach(widgets) { widget in
-                chip(widget, removable: true)
+            ForEach(page.widgets(column)) { widget in
+                chip(widget, page: page, removable: true)
                     .dropDestination(for: String.self) { items, _ in
                         for raw in items {
                             if let w = NotchWidget(rawValue: raw) {
-                                store.config.place(w, page: page, column: column, before: widget)
+                                store.config.update(page.id) { $0.place(w, column: column, before: widget) }
                             }
                         }
                         return true
@@ -545,23 +822,46 @@ struct LayoutPane: View {
                                                                  style: StrokeStyle(lineWidth: 1, dash: [4])))
         .dropDestination(for: String.self) { items, _ in
             for raw in items {
-                if let w = NotchWidget(rawValue: raw) { store.config.place(w, page: page, column: column) }
+                if let w = NotchWidget(rawValue: raw) {
+                    store.config.update(page.id) { $0.place(w, column: column) }
+                }
             }
             return true
         }
     }
 
-    private func chip(_ widget: NotchWidget, removable: Bool) -> some View {
+    private func available(_ page: NotchPageConfig) -> some View {
+        let unused = NotchWidget.allCases.filter { !page.placed.contains($0) }
+        return VStack(alignment: .leading, spacing: 8) {
+            Text("Available").font(.headline)
+            FlowRow(items: unused) { widget in chip(widget, page: page, removable: false) }
+                .frame(maxWidth: .infinity, minHeight: 44, alignment: .topLeading)
+                .padding(8)
+                .background(RoundedRectangle(cornerRadius: 10).strokeBorder(Color.secondary.opacity(0.3),
+                                                                            style: StrokeStyle(lineWidth: 1, dash: [4])))
+                .dropDestination(for: String.self) { items, _ in
+                    for raw in items {
+                        if let w = NotchWidget(rawValue: raw) { store.config.update(page.id) { $0.remove(w) } }
+                    }
+                    return true
+                }
+            if unused.isEmpty {
+                Text("Everything is on this tab.").font(.caption).foregroundColor(.secondary)
+            }
+        }
+    }
+
+    private func chip(_ widget: NotchWidget, page: NotchPageConfig, removable: Bool) -> some View {
         HStack(spacing: 6) {
             Image(systemName: widget.symbol).frame(width: 16)
             Text(widget.title).lineLimit(1)
             if removable {
                 Spacer(minLength: 0)
-                Button { store.config.remove(widget) } label: {
+                Button { store.config.update(page.id) { $0.remove(widget) } } label: {
                     Image(systemName: "xmark").font(.system(size: 9, weight: .bold))
                 }
                 .buttonStyle(.plain)
-                .help("Remove")
+                .help("Remove from this tab")
             }
         }
         .font(.system(size: 12, weight: .medium))

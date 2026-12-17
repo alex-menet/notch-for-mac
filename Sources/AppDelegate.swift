@@ -69,6 +69,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             }
         }
 
+        // Tell the user if the last run crashed (the report is in Settings → General).
+        if CrashReporter.pendingReport() != nil {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
+                NotchModel.shared.show(.toast(Toast(icon: nil, title: "Notch for Mac quit unexpectedly",
+                                                    body: "Click to see the report in Settings → General.",
+                                                    action: { AppDelegate.shared?.openSettings() })),
+                                       seconds: 8)
+            }
+        }
+
         // On the very first launch, open the settings to get acquainted.
         if !UserDefaults.standard.bool(forKey: Keys.didFirstLaunch) {
             UserDefaults.standard.set(true, forKey: Keys.didFirstLaunch)

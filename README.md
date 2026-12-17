@@ -33,7 +33,9 @@ Notch for Mac is a free, open source menu bar app written in Swift. It draws an 
 
 ### Your own layout
 
-In **Settings → Layout**, drag items (now playing, volume, AI usage, notifications, date and time, next event, weather, Pomodoro timer, CPU / memory / temperature) into the left, middle or right column of each page of the open notch, reorder them, or drag them out. A live preview shows the result.
+In **Settings → Layout**, build the tabs of the open notch: add up to six tabs, name them, pick an icon and reorder them. Then drag items (now playing, volume, AI usage, notifications, date and time, next event, weather, Pomodoro timer, CPU / memory / temperature, quick settings, an activity chart of the last hour, battery) into the left, middle or right column of each tab, reorder them, or drag them out. A live preview shows the result.
+
+The Pomodoro durations can be changed right in the notch (the sliders button on the timer), with 25/5, 50/10 and 90/15 presets.
 
 ### Windows
 - **Cmd+Tab with previews**: see a thumbnail of every window instead of a row of icons. Release Cmd to switch, Esc to cancel, or click a preview.
@@ -145,6 +147,8 @@ Notch for Mac sees every scroll and key press before other apps (that is how rev
 - Updates only install an exact commit reported by GitHub, downloaded over HTTPS.
 - The app cleaner only moves app bundles from the Applications folders, and items directly inside the scanned `~/Library` folders, to the Trash. Apple apps and system folders are never touched.
 
+If the app crashes, a short report (with what was open at the time) is kept in `~/Library/Application Support/Notch for Mac/crash.log` and shown in **Settings → General**, with a button to copy it. Nothing is sent anywhere.
+
 **If your Mac ever stops responding to the keyboard or mouse**, press Control + Option + Command + Esc. If that is not enough, quit the app from another Mac or over SSH with `pkill -x NotchForMac`, or hold the power button. Then please open an issue with the crash report (`~/Library/Logs/DiagnosticReports/NotchForMac*.ips`).
 
 ## Known limitations
@@ -178,6 +182,7 @@ Notch for Mac sees every scroll and key press before other apps (that is how rev
 | `Sources/EventTap.swift` | scrolling, volume keys and Cmd+Tab interception |
 | `Sources/SettingsView.swift`, `Sources/StatisticsView.swift` | the settings window |
 | `Sources/Updater.swift` | update check on GitHub and one-click update |
+| `Sources/CrashReporter.swift` | local crash report and console log |
 | `Sources/Settings.swift` | every setting and its default value |
 | `docs/images/` | pictures used in this README |
 

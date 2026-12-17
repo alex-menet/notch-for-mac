@@ -38,17 +38,9 @@ enum WingsContent: Equatable {
     case ai
 }
 
-/// Pages of the open panel.
-enum PanelTab: String, CaseIterable {
-    case home, tools, shelf
-
-    var symbol: String {
-        switch self {
-        case .home: return "house.fill"
-        case .tools: return "square.grid.2x2.fill"
-        case .shelf: return "tray.full.fill"
-        }
-    }
+/// The open panel shows either one of the tabs from Settings → Layout (by id) or the shelf.
+enum PanelTab {
+    static let shelf = "shelf"
 }
 
 /// Shared state of the notch.
@@ -56,7 +48,7 @@ final class NotchModel: ObservableObject {
     static let shared = NotchModel()
 
     @Published var expanded = false
-    @Published var tab: PanelTab = .home
+    @Published var tab: String = "home"
     @Published private(set) var hud: HUD?
     @Published var notchSize = CGSize(width: 190, height: 32)
     @Published var hasPhysicalNotch = false

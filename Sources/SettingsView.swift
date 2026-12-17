@@ -97,6 +97,11 @@ struct SettingsView: View {
             .clipped()
         }
         .frame(minWidth: 760, maxWidth: .infinity, minHeight: 520, maxHeight: .infinity)
+        .onAppear { CrashReporter.breadcrumb = "Settings page: \(section.rawValue)" }
+        .onChange(of: section) { _, newValue in
+            CrashReporter.breadcrumb = "Settings page: \(newValue.rawValue)"
+            NSLog("Settings page: %@", newValue.rawValue)
+        }
     }
 
     private var sidebar: some View {
@@ -216,6 +221,7 @@ struct GeneralPane: View {
                                   SystemSettingsLink.screenRecording()
                               })
             }
+            CrashReportSection()
             UpdatesSection()
             Section {
                 HStack {
@@ -226,6 +232,38 @@ struct GeneralPane: View {
             }
         }
         .formStyle(.grouped)
+    }
+}
+
+// MARK: - Crash report
+
+struct CrashReportSection: View {
+    @State private var report = CrashReporter.pendingReport()
+
+    var body: some View {
+        if let report {
+            Section("Last crash") {
+                ScrollView {
+                    Text(report)
+                        .font(.system(size: 10, design: .monospaced))
+                        .textSelection(.enabled)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .frame(height: 160)
+                HStack {
+                    Hint("Stays on your Mac. Copy it and send it to fix the problem.")
+                    Spacer()
+                    Button("Copy report") {
+                        NSPasteboard.general.clearContents()
+                        NSPasteboard.general.setString(report, forType: .string)
+                    }
+                    Button("Dismiss") {
+                        CrashReporter.dismiss()
+                        self.report = nil
+                    }
+                }
+            }
+        }
     }
 }
 
