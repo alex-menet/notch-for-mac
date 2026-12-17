@@ -33,7 +33,12 @@ Notch for Mac is a free, open source menu bar app written in Swift. It draws an 
 
 ### Your own layout
 
-In **Settings → Layout**, build the tabs of the open notch: add up to six tabs, name them, pick an icon and reorder them. Then drag items (now playing, volume, AI usage, notifications, date and time, next event, weather, Pomodoro timer, CPU / memory / temperature, quick settings, an activity chart of the last hour, battery) into the left, middle or right column of each tab, reorder them, or drag them out. A live preview shows the result.
+In **Settings → Layout**, build the tabs of the open notch: add up to six tabs, name them, pick an icon and reorder them. Then drag items (now playing, volume, AI usage, notifications, date and time, next event, agenda, weather, Pomodoro timer, CPU / memory / temperature, quick settings, an activity chart of the last hour, battery) into the left, middle or right column of each tab, reorder them, or drag them out. A live preview shows the result.
+
+- **Sizes**: click **S / M / L** on an item to make it smaller or bigger. A large *Next event* shows the full title, the place (room) and the time range.
+- **Column widths**: drag the bars between the columns.
+- **Notch height**: a slider under the columns makes the open notch taller.
+- **Agenda**: shows several events with their place, grouped by day: today only (S), the next 3 days (M) or the whole week (L). Put it alone in a tab to see your whole timetable.
 
 The Pomodoro durations can be changed right in the notch (the sliders button on the timer), with 25/5, 50/10 and 90/15 presets.
 

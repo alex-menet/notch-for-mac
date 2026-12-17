@@ -8,6 +8,7 @@ enum Keys {
     static let hoverDelay = "hoverDelay"
     static let showOnNonNotchScreens = "showOnNonNotchScreens"
     static let expandedWidth = "expandedWidth"
+    static let expandedHeight = "expandedHeight"
     static let accent = "accentColorName"
 
     // Activities shown around the notch
@@ -66,6 +67,7 @@ enum Keys {
             hoverDelay: 0.15,
             showOnNonNotchScreens: true,
             expandedWidth: 560.0,
+            expandedHeight: 196.0,
             accent: AccentChoice.white.rawValue,
             showMusicActivity: true,
             showVolumeHUD: true,
@@ -107,6 +109,8 @@ enum Prefs {
     static var hoverDelay: Double { d.double(forKey: Keys.hoverDelay) }
     static var showOnNonNotchScreens: Bool { d.bool(forKey: Keys.showOnNonNotchScreens) }
     static var expandedWidth: Double { d.double(forKey: Keys.expandedWidth) }
+    /// Height of the open notch below the menu bar (150–360 px).
+    static var expandedHeight: Double { min(max(d.double(forKey: Keys.expandedHeight), 150), 360) }
 
     static var showMusicActivity: Bool { d.bool(forKey: Keys.showMusicActivity) }
     static var showVolumeHUD: Bool { d.bool(forKey: Keys.showVolumeHUD) }
@@ -196,4 +200,9 @@ extension Double {
         guard isFinite else { return 0 }
         return Int(Swift.min(Swift.max(self.rounded(), -1_000_000_000), 1_000_000_000))
     }
+}
+
+extension Array {
+    /// The element at `index`, or nil when out of range.
+    subscript(safe index: Int) -> Element? { indices.contains(index) ? self[index] : nil }
 }

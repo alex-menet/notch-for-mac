@@ -14,14 +14,19 @@ final class CalendarMonitor: ObservableObject {
 
     /// Plain Swift values only: nothing here points back into EventKit, so the
     /// notch can draw it at any time, even after EventKit has dropped its objects.
-    struct Event: Equatable {
+    struct Event: Equatable, Identifiable {
+        let id: String
         let title: String
+        let location: String
         let start: Date
         let end: Date
         let isAllDay: Bool
         let red: Double, green: Double, blue: Double
     }
 
+    /// Events of the coming week that have not ended yet, in order (at most 80).
+    @Published private(set) var upcoming: [Event] = []
+    /// The first of them that is not an all-day event (or the first one).
     @Published private(set) var next: Event?
     @Published private(set) var authorized = false
 
@@ -68,25 +73,71 @@ final class CalendarMonitor: ObservableObject {
             observeStore()
         }
         let now = Date()
+        let nowSeconds = now.timeIntervalSinceReferenceDate
         let predicate = store.predicateForEvents(withStart: now,
-                                                 end: now.addingTimeInterval(24 * 3600), calendars: nil)
-        let events = store.events(matching: predicate).filter { event in
-            guard let start = event.startDate as Date?, let end = event.endDate as Date? else { return false }
-            return end > now && start < end.addingTimeInterval(1) && event.status != .canceled
-        }
-        .sorted { ($0.isAllDay ? 1 : 0, $0.startDate) < ($1.isAllDay ? 1 : 0, $1.startDate) }
-
-        let fresh: Event? = events.first.map { event in
-            // Copy the title into our own memory while the event is still alive.
-            let title = String(decoding: Array((event.title ?? "").utf8), as: UTF8.self)
+                                                 end: now.addingTimeInterval(7 * 24 * 3600), calendars: nil)
+        // Only seconds are compared here, never Dates (see `subtitle`).
+        var fresh: [Event] = []
+        for event in store.events(matching: predicate) {
+            guard let start = event.startDate as Date?, let end = event.endDate as Date?,
+                  event.status != .canceled,
+                  end.timeIntervalSinceReferenceDate > nowSeconds else { continue }
+            // Copy the texts into our own memory while the event is still alive.
+            let title = Self.copy(event.title)
             let rgb = event.calendar?.color?.usingColorSpace(.sRGB)
-            return Event(title: title.isEmpty ? "Event" : title,
-                         start: event.startDate, end: event.endDate, isAllDay: event.isAllDay,
-                         red: Double(rgb?.redComponent ?? 0.04),
-                         green: Double(rgb?.greenComponent ?? 0.52),
-                         blue: Double(rgb?.blueComponent ?? 1.0))
+            fresh.append(Event(id: Self.copy(event.eventIdentifier) + "|\(start.timeIntervalSinceReferenceDate)",
+                               title: title.isEmpty ? "Event" : title,
+                               location: Self.copy(event.location).replacingOccurrences(of: "\n", with: ", "),
+                               start: start, end: end, isAllDay: event.isAllDay,
+                               red: Double(rgb?.redComponent ?? 0.04),
+                               green: Double(rgb?.greenComponent ?? 0.52),
+                               blue: Double(rgb?.blueComponent ?? 1.0)))
         }
-        if fresh != next { next = fresh }
+        fresh.sort { a, b in
+            let da = Self.dayStart(a.start), db = Self.dayStart(b.start)
+            if da != db { return da < db }
+            if a.isAllDay != b.isAllDay { return a.isAllDay }
+            return a.start.timeIntervalSinceReferenceDate < b.start.timeIntervalSinceReferenceDate
+        }
+        if fresh.count > 80 { fresh = Array(fresh.prefix(80)) }
+
+        let first = fresh.first { !$0.isAllDay && $0.start.timeIntervalSince(now) < 24 * 3600 }
+            ?? fresh.first { $0.start.timeIntervalSince(now) < 24 * 3600 }
+        if fresh != upcoming { upcoming = fresh }
+        if first != next { next = first }
+    }
+
+    private static func copy(_ text: String?) -> String {
+        String(decoding: Array((text ?? "").utf8), as: UTF8.self)
+    }
+
+    /// Start of the day, in seconds, for grouping events by day.
+    static func dayStart(_ date: Date) -> Double {
+        Calendar.current.startOfDay(for: date).timeIntervalSinceReferenceDate
+    }
+
+    /// "Today", "Tomorrow", or "Saturday 19 December".
+    static func dayTitle(_ date: Date, now: Date = Date()) -> String {
+        let cal = Calendar.current
+        if cal.isDate(date, inSameDayAs: now) { return "Today" }
+        if let tomorrow = cal.date(byAdding: .day, value: 1, to: now), cal.isDate(date, inSameDayAs: tomorrow) {
+            return "Tomorrow"
+        }
+        let parts = cal.dateComponents([.weekday, .day, .month], from: date)
+        let weekday = cal.weekdaySymbols[safe: (parts.weekday ?? 1) - 1] ?? ""
+        let month = cal.monthSymbols[safe: (parts.month ?? 1) - 1] ?? ""
+        return "\(weekday) \(parts.day ?? 1) \(month)"
+    }
+
+    /// "09:00 – 10:30" or "All day".
+    static func timeRange(_ event: Event) -> String {
+        if event.isAllDay { return "All day" }
+        return clock(event.start) + " – " + clock(event.end)
+    }
+
+    static func clock(_ date: Date) -> String {
+        let parts = Calendar.current.dateComponents([.hour, .minute], from: date)
+        return String(format: "%02d:%02d", parts.hour ?? 0, parts.minute ?? 0)
     }
 
     /// The line under the title ("All day", "Now, until 15:00", "In 20 min").
@@ -96,8 +147,7 @@ final class CalendarMonitor: ObservableObject {
         if event.isAllDay { return "All day" }
         let startIn = event.start.timeIntervalSince(now)
         if startIn <= 0 {
-            let parts = Calendar.current.dateComponents([.hour, .minute], from: event.end)
-            return String(format: "Now, until %02d:%02d", parts.hour ?? 0, parts.minute ?? 0)
+            return "Now, until " + clock(event.end)
         }
         let minutes = max(1, Int((startIn / 60).rounded(.up)))
         if minutes < 60 { return "In \(minutes) min" }

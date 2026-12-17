@@ -44,7 +44,7 @@ final class FirstClickHostingView<Content: View>: NSHostingView<Content> {
 
 /// Puts the notch on the right screen and handles mouse hovering.
 final class NotchWindowController {
-    static let windowSize = CGSize(width: 860, height: 280)
+    static let windowSize = CGSize(width: 860, height: 440)
 
     private let panel = NotchPanel()
     private var screen: NSScreen?

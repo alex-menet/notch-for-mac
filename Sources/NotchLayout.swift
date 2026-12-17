@@ -13,7 +13,7 @@ import SwiftUI
 /// Everything that can be placed in the notch.
 enum NotchWidget: String, Codable, CaseIterable, Identifiable {
     case nowPlaying, volume, ai, notifications, clock, calendar, weather, timer, system
-    case quickSettings, activityChart, battery
+    case quickSettings, activityChart, battery, agenda
 
     var id: String { rawValue }
 
@@ -25,6 +25,7 @@ enum NotchWidget: String, Codable, CaseIterable, Identifiable {
         case .notifications: return "Notifications"
         case .clock: return "Date & time"
         case .calendar: return "Next event"
+        case .agenda: return "Agenda"
         case .weather: return "Weather"
         case .timer: return "Pomodoro timer"
         case .system: return "CPU, memory & temperature"
@@ -42,6 +43,7 @@ enum NotchWidget: String, Codable, CaseIterable, Identifiable {
         case .notifications: return "bell.badge.fill"
         case .clock: return "clock"
         case .calendar: return "calendar"
+        case .agenda: return "list.bullet.rectangle"
         case .weather: return "cloud.sun.fill"
         case .timer: return "timer"
         case .system: return "cpu"
@@ -64,12 +66,74 @@ enum NotchColumn: Int, Codable, CaseIterable, Identifiable {
     }
 }
 
+/// How much room an item takes in the notch.
+enum NotchItemSize: String, Codable, CaseIterable, Identifiable {
+    case small, medium, large
+    var id: String { rawValue }
+    var letter: String {
+        switch self { case .small: return "S"; case .medium: return "M"; case .large: return "L" }
+    }
+    var title: String { rawValue.capitalized }
+    var next: NotchItemSize {
+        switch self { case .small: return .medium; case .medium: return .large; case .large: return .small }
+    }
+    var fontSize: CGFloat {
+        switch self { case .small: return 10; case .medium: return 11; case .large: return 13 }
+    }
+    /// Lines allowed for text that can wrap (titles, places).
+    var lines: Int {
+        switch self { case .small: return 1; case .medium: return 1; case .large: return 3 }
+    }
+}
+
+private struct NotchItemSizeKey: EnvironmentKey {
+    static let defaultValue = NotchItemSize.medium
+}
+
+extension EnvironmentValues {
+    var notchItemSize: NotchItemSize {
+        get { self[NotchItemSizeKey.self] }
+        set { self[NotchItemSizeKey.self] = newValue }
+    }
+}
+
 /// One tab of the open notch.
 struct NotchPageConfig: Codable, Identifiable, Equatable {
     var id: String
     var name: String
     var symbol: String
     var columns: [[NotchWidget]]
+    /// Relative widths of the left, middle and right columns (nil: the default).
+    var widths: [Double]?
+    /// Size of each item, by widget name (missing: medium).
+    var sizes: [String: NotchItemSize]?
+
+    static let defaultWidths: [Double] = [1.7, 1.0, 1.4]
+    static let minWidth = 0.4
+
+    func width(_ column: NotchColumn) -> Double {
+        let list = widths ?? Self.defaultWidths
+        let value = list.indices.contains(column.rawValue) ? list[column.rawValue] : 1
+        return value.isFinite ? max(value, Self.minWidth) : 1
+    }
+
+    func size(of widget: NotchWidget) -> NotchItemSize { sizes?[widget.rawValue] ?? .medium }
+
+    mutating func setSize(_ size: NotchItemSize, for widget: NotchWidget) {
+        var all = sizes ?? [:]
+        all[widget.rawValue] = size == .medium ? nil : size
+        sizes = all.isEmpty ? nil : all
+    }
+
+    /// Moves `amount` of width from one column to its neighbour.
+    mutating func shiftWidth(from a: NotchColumn, to b: NotchColumn, amount: Double, start: [Double]) {
+        guard start.count == 3, amount.isFinite else { return }
+        var list = start
+        let moved = min(max(amount, -(list[b.rawValue] - Self.minWidth)), list[a.rawValue] - Self.minWidth)
+        list[a.rawValue] -= moved
+        list[b.rawValue] += moved
+        widths = list
+    }
 
     func widgets(_ column: NotchColumn) -> [NotchWidget] {
         columns.indices.contains(column.rawValue) ? columns[column.rawValue] : []
@@ -196,28 +260,35 @@ struct NotchPageView: View {
         let columns = NotchColumn.allCases
             .map { Entry(column: $0, widgets: page?.widgets($0) ?? []) }
             .filter { !$0.widgets.isEmpty }
-        // The first column is wide; if it is empty, the last one takes the free space.
-        let wide = columns.contains(where: { $0.column == .left }) ? NotchColumn.left : columns.last?.column
 
         if columns.isEmpty {
             Text("This tab is empty. Add items in Settings → Layout.")
                 .font(.system(size: 11)).foregroundColor(.white.opacity(0.5))
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-        } else {
-            HStack(alignment: .top, spacing: 14) {
-                ForEach(Array(columns.enumerated()), id: \.element.id) { index, entry in
-                    if index > 0 {
-                        Rectangle().fill(Color.white.opacity(0.12)).frame(width: 1)
-                    }
-                    VStack(alignment: .leading, spacing: 8) {
-                        ForEach(entry.widgets) { widget in
-                            NotchWidgetView(widget: widget, accent: accent)
+        } else if let page {
+            GeometryReader { geo in
+                // Each divider takes 1 px plus 14 px of space on both sides.
+                let free = max(geo.size.width - CGFloat(columns.count - 1) * 29, 60)
+                let total = columns.reduce(0) { $0 + page.width($1.column) }
+                HStack(alignment: .top, spacing: 14) {
+                    ForEach(Array(columns.enumerated()), id: \.element.id) { index, entry in
+                        if index > 0 {
+                            Rectangle().fill(Color.white.opacity(0.12)).frame(width: 1)
                         }
+                        VStack(alignment: .leading, spacing: 8) {
+                            ForEach(entry.widgets) { widget in
+                                let size = page.size(of: widget)
+                                NotchWidgetView(widget: widget, accent: accent)
+                                    .font(.system(size: size.fontSize))
+                                    .environment(\.notchItemSize, size)
+                            }
+                        }
+                        .frame(width: max(free * CGFloat(page.width(entry.column) / max(total, 0.1)), 30),
+                               alignment: .topLeading)
+                        .clipped()
                     }
-                    .frame(maxWidth: entry.column == wide ? .infinity : nil, alignment: .topLeading)
-                    .frame(width: entry.column == wide ? nil : (entry.column == .middle ? 140 : 200))
-                    .clipped()
                 }
+                .frame(maxHeight: .infinity, alignment: .top)
             }
             .font(.system(size: 11))
         }
@@ -242,6 +313,7 @@ struct NotchWidgetView: View {
         case .notifications: if notificationsEnabled { NotificationsWidget() }
         case .clock: ClockWidget()
         case .calendar: if calendarEnabled { CalendarWidget(accent: accent) }
+        case .agenda: if calendarEnabled { AgendaWidget(accent: accent) }
         case .weather: if weatherEnabled { WeatherWidget() }
         case .timer: TimerWidget(accent: accent)
         case .system: if statsEnabled { SystemWidget(accent: accent) }
@@ -373,11 +445,14 @@ struct NotificationsWidget: View {
 }
 
 struct ClockWidget: View {
+    @Environment(\.notchItemSize) private var size
+
     var body: some View {
         TimelineView(.periodic(from: .now, by: 30)) { context in
             VStack(alignment: .leading, spacing: 0) {
                 Text(context.date.formatted(.dateTime.weekday(.wide).day().month(.wide)))
-                    .font(.system(size: 13, weight: .semibold)).foregroundColor(.white)
+                    .font(.system(size: size == .large ? 17 : size == .small ? 11 : 13, weight: .semibold))
+                    .foregroundColor(.white)
                 Text(context.date.formatted(date: .omitted, time: .shortened))
                     .font(.system(size: 11)).foregroundColor(.white.opacity(0.6))
             }
@@ -388,19 +463,39 @@ struct ClockWidget: View {
 struct CalendarWidget: View {
     let accent: Color
     @ObservedObject private var calendar = CalendarMonitor.shared
+    @Environment(\.notchItemSize) private var size
 
     var body: some View {
         if let event = calendar.next {
             let subtitle = CalendarMonitor.subtitle(for: event)
-            HStack(spacing: 6) {
+            HStack(alignment: .top, spacing: 6) {
                 RoundedRectangle(cornerRadius: 2)
                     .fill(Color(.sRGB, red: event.red, green: event.green, blue: event.blue, opacity: 1))
-                    .frame(width: 3, height: 26)
-                VStack(alignment: .leading, spacing: 0) {
-                    Text(verbatim: event.title).foregroundColor(.white).lineLimit(1)
-                    Text(verbatim: subtitle).foregroundColor(.white.opacity(0.6)).lineLimit(1)
+                    .frame(width: 3)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(verbatim: event.title).foregroundColor(.white)
+                        .fontWeight(size == .large ? .semibold : .regular)
+                        .lineLimit(size == .large ? 2 : 1)
+                    if size == .small {
+                        // Time and place on one line.
+                        Text(verbatim: event.location.isEmpty ? subtitle : subtitle + " · " + event.location)
+                            .foregroundColor(.white.opacity(0.6)).lineLimit(1)
+                    } else {
+                        Text(verbatim: subtitle).foregroundColor(.white.opacity(0.6)).lineLimit(1)
+                        if !event.location.isEmpty {
+                            Label(title: { Text(verbatim: event.location).lineLimit(size == .large ? 2 : 1) },
+                                  icon: { Image(systemName: "mappin.and.ellipse") })
+                                .labelStyle(.titleAndIcon)
+                                .foregroundColor(.white.opacity(0.6))
+                        }
+                        if size == .large && !event.isAllDay {
+                            Text(verbatim: CalendarMonitor.timeRange(event))
+                                .foregroundColor(.white.opacity(0.45)).lineLimit(1)
+                        }
+                    }
                 }
             }
+            .fixedSize(horizontal: false, vertical: true)
             .contentShape(Rectangle())
             .onTapGesture { calendar.openCalendar() }
         } else if !calendar.authorized {
@@ -413,17 +508,95 @@ struct CalendarWidget: View {
     }
 }
 
+/// Several events: today only (S), the next 3 days (M) or the whole week (L).
+struct AgendaWidget: View {
+    let accent: Color
+    @ObservedObject private var calendar = CalendarMonitor.shared
+    @Environment(\.notchItemSize) private var size
+
+    private struct Day: Identifiable {
+        let id: Double
+        let title: String
+        let events: [CalendarMonitor.Event]
+    }
+
+    private var days: [Day] {
+        let count = size == .small ? 1 : size == .medium ? 3 : 7
+        let today = CalendarMonitor.dayStart(Date())
+        var result: [Day] = []
+        for event in calendar.upcoming {
+            let day = CalendarMonitor.dayStart(event.start)
+            // Events that started before today belong to today.
+            let key = day < today ? today : day
+            if let last = result.last, last.id == key {
+                result[result.count - 1] = Day(id: key, title: last.title, events: last.events + [event])
+            } else {
+                guard result.count < count else { break }
+                let date = Date(timeIntervalSinceReferenceDate: key)
+                result.append(Day(id: key, title: CalendarMonitor.dayTitle(date), events: [event]))
+            }
+        }
+        return result
+    }
+
+    var body: some View {
+        if !calendar.authorized {
+            Button("Connect calendar") { calendar.requestAccess() }
+                .buttonStyle(.plain).foregroundColor(accent)
+        } else {
+            let list = days
+            ScrollView(.vertical, showsIndicators: false) {
+                VStack(alignment: .leading, spacing: 6) {
+                    if list.isEmpty {
+                        Label("Nothing planned", systemImage: "calendar").foregroundColor(.white.opacity(0.6))
+                    }
+                    ForEach(list) { day in
+                        Text(day.title.uppercased())
+                            .font(.system(size: 9, weight: .bold)).foregroundColor(.white.opacity(0.45))
+                        ForEach(day.events) { event in row(event) }
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .contentShape(Rectangle())
+            .onTapGesture { calendar.openCalendar() }
+        }
+    }
+
+    private func row(_ event: CalendarMonitor.Event) -> some View {
+        HStack(alignment: .top, spacing: 6) {
+            Text(verbatim: event.isAllDay ? "All day" : CalendarMonitor.clock(event.start))
+                .foregroundColor(.white.opacity(0.6)).monospacedDigit()
+                .frame(width: 44, alignment: .leading)
+            RoundedRectangle(cornerRadius: 1.5)
+                .fill(Color(.sRGB, red: event.red, green: event.green, blue: event.blue, opacity: 1))
+                .frame(width: 3)
+            VStack(alignment: .leading, spacing: 0) {
+                Text(verbatim: event.title).foregroundColor(.white).lineLimit(1)
+                if !event.location.isEmpty {
+                    Text(verbatim: event.location).foregroundColor(.white.opacity(0.5)).lineLimit(1)
+                }
+            }
+        }
+        .fixedSize(horizontal: false, vertical: true)
+    }
+}
+
 struct WeatherWidget: View {
     @ObservedObject private var weather = WeatherMonitor.shared
+    @Environment(\.notchItemSize) private var size
 
     var body: some View {
         if let w = weather.weather {
             HStack(spacing: 6) {
-                Image(systemName: w.symbol).symbolRenderingMode(.multicolor).font(.system(size: 16))
+                Image(systemName: w.symbol).symbolRenderingMode(.multicolor)
+                    .font(.system(size: size == .large ? 24 : size == .small ? 12 : 16))
                 VStack(alignment: .leading, spacing: 0) {
                     Text("\(w.temperature.safeInt)° · \(w.summary)").foregroundColor(.white).lineLimit(1)
-                    Text("\(w.place) · \(w.low.safeInt)° / \(w.high.safeInt)°")
-                        .foregroundColor(.white.opacity(0.6)).lineLimit(1)
+                    if size != .small {
+                        Text("\(w.place) · \(w.low.safeInt)° / \(w.high.safeInt)°")
+                            .foregroundColor(.white.opacity(0.6)).lineLimit(1)
+                    }
                 }
             }
         } else if let problem = weather.problem {
@@ -438,6 +611,9 @@ struct TimerWidget: View {
     @AppStorage(Keys.pomodoroFocusMinutes) private var focusMinutes = 25.0
     @AppStorage(Keys.pomodoroBreakMinutes) private var breakMinutes = 5.0
     @State private var editing = false
+    @Environment(\.notchItemSize) private var size
+
+    private var ringSide: CGFloat { size == .large ? 92 : size == .small ? 46 : 66 }
 
     var body: some View {
         VStack(spacing: 6) {
@@ -469,9 +645,10 @@ struct TimerWidget: View {
                         .stroke(accent, style: StrokeStyle(lineWidth: 4, lineCap: .round))
                         .rotationEffect(.degrees(-90))
                     Text(Format.clock(remaining))
-                        .font(.system(size: 15, weight: .semibold).monospacedDigit()).foregroundColor(.white)
+                        .font(.system(size: ringSide * 0.23, weight: .semibold).monospacedDigit())
+                        .foregroundColor(.white)
                 }
-                .frame(width: 66, height: 66)
+                .frame(width: ringSide, height: ringSide)
             }
             HStack(spacing: 14) {
                 smallButton(timer.isRunning ? "pause.fill" : "play.fill") { timer.startOrPause() }
@@ -601,6 +778,7 @@ struct QuickSettingsWidget: View {
 /// Processor use and temperature over the last hour.
 struct ActivityChartWidget: View {
     @ObservedObject private var stats = SystemStats.shared
+    @Environment(\.notchItemSize) private var size
 
     var body: some View {
         let from = Date().addingTimeInterval(-3600)
@@ -611,8 +789,8 @@ struct ActivityChartWidget: View {
             if cpu.count < 2 {
                 Text("Collecting data…").foregroundColor(.white.opacity(0.5))
             } else {
-                Sparkline(points: cpu, color: .blue, start: from, end: Date()).frame(height: 30)
-                Sparkline(points: temp, color: .orange, start: from, end: Date()).frame(height: 30)
+                Sparkline(points: cpu, color: .blue, start: from, end: Date()).frame(height: chartHeight)
+                Sparkline(points: temp, color: .orange, start: from, end: Date()).frame(height: chartHeight)
                 HStack(spacing: 10) {
                     Label("CPU \((cpu.last?.value ?? 0).safeInt)%", systemImage: "circle.fill")
                         .foregroundColor(.blue)
@@ -625,6 +803,10 @@ struct ActivityChartWidget: View {
             }
         }
     }
+}
+
+extension ActivityChartWidget {
+    fileprivate var chartHeight: CGFloat { size == .large ? 50 : size == .small ? 18 : 30 }
 }
 
 /// A tiny line with no axes.
@@ -688,6 +870,9 @@ struct LayoutPane: View {
     @AppStorage(Keys.accent) private var accentRaw = AccentChoice.white.rawValue
     @State private var pageID = NotchLayoutConfig.standard.pages[0].id
     @State private var confirmDelete = false
+    @State private var dragStartWidths: [Double]?
+    @AppStorage(Keys.expandedHeight) private var expandedHeight = 196.0
+    @AppStorage(Keys.expandedWidth) private var expandedWidth = 560.0
 
     private var page: NotchPageConfig? {
         store.config.page(pageID) ?? store.config.pages.first
@@ -701,26 +886,33 @@ struct LayoutPane: View {
                 if let page {
                     tabSettings(page)
 
-                    Hint("Drag items into a column of the notch, or onto another item to put it before it. Drag an item back to \"Available\" (or click ✕) to remove it from this tab.")
+                    Hint("Drag items into a column of the notch, or onto another item to put it before it. Drag an item back to \"Available\" (or click ✕) to remove it from this tab. Click S / M / L on an item to change its size, and drag the bars between columns to change their width.")
 
-                    HStack(alignment: .top, spacing: 10) {
-                        ForEach(NotchColumn.allCases) { column in
-                            columnEditor(column, page: page)
+                    columnsEditor(page)
+
+                    HStack(spacing: 12) {
+                        Text("Notch height")
+                        Slider(value: $expandedHeight, in: 150...360, step: 10).frame(maxWidth: 260)
+                        Text("\(expandedHeight.safeInt) px").monospacedDigit().frame(width: 56, alignment: .leading)
+                        Spacer()
+                        Button("Reset widths and sizes") {
+                            store.config.update(page.id) { $0.widths = nil; $0.sizes = nil }
                         }
+                        .disabled(page.widths == nil && page.sizes == nil)
                     }
-                    .padding(12)
-                    .background(RoundedRectangle(cornerRadius: 22).fill(Color.black))
 
                     available(page)
 
                     VStack(alignment: .leading, spacing: 8) {
                         Text("Preview").font(.headline)
                         NotchPageView(pageID: page.id, accent: accent)
-                            .padding(.horizontal, 22).padding(.vertical, 14)
-                            .frame(width: 560, height: 170, alignment: .topLeading)
+                            .frame(width: max(expandedWidth, 480) - 44,
+                                   height: max(expandedHeight, 150) - 26, alignment: .topLeading)
+                            .padding(.horizontal, 22).padding(.vertical, 13)
                             .background(RoundedRectangle(cornerRadius: 24).fill(Color.black))
                             .environment(\.colorScheme, .dark)
                             .allowsHitTesting(false)
+                            .frame(maxWidth: .infinity, alignment: .leading)
                     }
                 }
                 HStack {
@@ -795,6 +987,53 @@ struct LayoutPane: View {
 
     // MARK: Columns
 
+    private func columnsEditor(_ page: NotchPageConfig) -> some View {
+        GeometryReader { geo in
+            let handle: CGFloat = 12
+            let free = max(geo.size.width - 2 * handle, 120)
+            let total = NotchColumn.allCases.reduce(0) { $0 + page.width($1) }
+            HStack(alignment: .top, spacing: 0) {
+                ForEach(NotchColumn.allCases) { column in
+                    if column != .left {
+                        widthHandle(page, left: column == .middle ? .left : .middle, right: column,
+                                    pixelsPerUnit: free / CGFloat(max(total, 0.1)))
+                            .frame(width: handle)
+                    }
+                    columnEditor(column, page: page)
+                        .frame(width: max(free * CGFloat(page.width(column) / max(total, 0.1)), 60))
+                }
+            }
+        }
+        .frame(height: 220)
+        .padding(12)
+        .background(RoundedRectangle(cornerRadius: 22).fill(Color.black))
+    }
+
+    /// The bar between two columns: drag it to give one of them more room.
+    private func widthHandle(_ page: NotchPageConfig, left: NotchColumn, right: NotchColumn,
+                             pixelsPerUnit: CGFloat) -> some View {
+        ZStack {
+            Color.clear
+            Capsule().fill(Color.white.opacity(dragStartWidths == nil ? 0.25 : 0.6)).frame(width: 4, height: 44)
+        }
+        .contentShape(Rectangle())
+        .onHover { inside in
+            if inside { NSCursor.resizeLeftRight.push() } else { NSCursor.pop() }
+        }
+        .gesture(
+            DragGesture(minimumDistance: 1)
+                .onChanged { drag in
+                    let start = dragStartWidths ?? NotchColumn.allCases.map { page.width($0) }
+                    if dragStartWidths == nil { dragStartWidths = start }
+                    let amount = Double(drag.translation.width / max(pixelsPerUnit, 1))
+                    // Dragging right gives the left column more room.
+                    store.config.update(page.id) { $0.shiftWidth(from: right, to: left, amount: amount, start: start) }
+                }
+                .onEnded { _ in dragStartWidths = nil }
+        )
+        .help("Drag to change the width of the columns")
+    }
+
     private func columnEditor(_ column: NotchColumn, page: NotchPageConfig) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             Text(column.title.uppercased())
@@ -813,7 +1052,7 @@ struct LayoutPane: View {
             Spacer(minLength: 30)
         }
         .padding(8)
-        .frame(maxWidth: column == .left ? .infinity : 170, minHeight: 150, alignment: .topLeading)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(RoundedRectangle(cornerRadius: 12).fill(Color.white.opacity(0.06)))
         .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Color.white.opacity(0.15),
                                                                  style: StrokeStyle(lineWidth: 1, dash: [4])))
@@ -854,6 +1093,16 @@ struct LayoutPane: View {
             Text(widget.title).lineLimit(1)
             if removable {
                 Spacer(minLength: 0)
+                let size = page.size(of: widget)
+                Button {
+                    store.config.update(page.id) { $0.setSize(size.next, for: widget) }
+                } label: {
+                    Text(size.letter).font(.system(size: 9, weight: .heavy))
+                        .frame(width: 16, height: 16)
+                        .background(Circle().fill(Color.white.opacity(size == .medium ? 0.2 : 0.4)))
+                }
+                .buttonStyle(.plain)
+                .help("Size: \(size.title). Click for \(size.next.title.lowercased()).")
                 Button { store.config.update(page.id) { $0.remove(widget) } } label: {
                     Image(systemName: "xmark").font(.system(size: 9, weight: .bold))
                 }
