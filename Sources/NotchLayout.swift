@@ -391,15 +391,14 @@ struct CalendarWidget: View {
 
     var body: some View {
         if let event = calendar.next {
+            let subtitle = CalendarMonitor.subtitle(for: event)
             HStack(spacing: 6) {
-                RoundedRectangle(cornerRadius: 2).fill(Color(nsColor: event.color ?? .systemBlue))
+                RoundedRectangle(cornerRadius: 2)
+                    .fill(Color(.sRGB, red: event.red, green: event.green, blue: event.blue, opacity: 1))
                     .frame(width: 3, height: 26)
                 VStack(alignment: .leading, spacing: 0) {
-                    Text(event.title).foregroundColor(.white).lineLimit(1)
-                    Text(event.isAllDay ? "All day"
-                         : event.start <= Date() ? "Now, until \(event.end.formatted(date: .omitted, time: .shortened))"
-                         : event.start.formatted(.relative(presentation: .named)))
-                        .foregroundColor(.white.opacity(0.6)).lineLimit(1)
+                    Text(verbatim: event.title).foregroundColor(.white).lineLimit(1)
+                    Text(verbatim: subtitle).foregroundColor(.white.opacity(0.6)).lineLimit(1)
                 }
             }
             .contentShape(Rectangle())
@@ -729,7 +728,7 @@ struct LayoutPane: View {
                     Spacer()
                     Button("Reset all tabs") {
                         store.reset()
-                        pageID = store.config.pages[0].id
+                        pageID = (store.config.pages.first?.id ?? "home")
                     }
                 }
             }
@@ -788,7 +787,7 @@ struct LayoutPane: View {
                 .confirmationDialog("Delete the tab \"\(page.name)\"?", isPresented: $confirmDelete) {
                     Button("Delete", role: .destructive) {
                         store.removePage(page.id)
-                        pageID = store.config.pages[0].id
+                        pageID = (store.config.pages.first?.id ?? "home")
                     }
                 }
         }

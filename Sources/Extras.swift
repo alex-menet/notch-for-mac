@@ -12,25 +12,34 @@ import SwiftUI
 final class CalendarMonitor: ObservableObject {
     static let shared = CalendarMonitor()
 
+    /// Plain Swift values only: nothing here points back into EventKit, so the
+    /// notch can draw it at any time, even after EventKit has dropped its objects.
     struct Event: Equatable {
         let title: String
         let start: Date
         let end: Date
         let isAllDay: Bool
-        let color: NSColor?
+        let red: Double, green: Double, blue: Double
     }
 
     @Published private(set) var next: Event?
     @Published private(set) var authorized = false
 
-    private let store = EKEventStore()
+    private var store = EKEventStore()
+    private var storeWasAuthorized = false
     private var timer: Timer?
+    private var observer: NSObjectProtocol?
 
     func start() {
+        observeStore()
         refresh()
         timer = Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { [weak self] _ in self?.refresh() }
-        NotificationCenter.default.addObserver(forName: .EKEventStoreChanged, object: store,
-                                               queue: .main) { [weak self] _ in self?.refresh() }
+    }
+
+    private func observeStore() {
+        if let observer { NotificationCenter.default.removeObserver(observer) }
+        observer = NotificationCenter.default.addObserver(forName: .EKEventStoreChanged, object: store,
+                                                          queue: .main) { [weak self] _ in self?.refresh() }
     }
 
     /// Asks macOS for calendar access (shows the system prompt the first time).
@@ -41,22 +50,64 @@ final class CalendarMonitor: ObservableObject {
     }
 
     func refresh() {
-        authorized = EKEventStore.authorizationStatus(for: .event) == .fullAccess
-        guard authorized, Prefs.calendarEnabled else {
-            next = nil
+        guard Thread.isMainThread else {
+            DispatchQueue.main.async { self.refresh() }
             return
+        }
+        let isAuthorized = EKEventStore.authorizationStatus(for: .event) == .fullAccess
+        if isAuthorized != authorized { authorized = isAuthorized }
+        guard isAuthorized, Prefs.calendarEnabled else {
+            if next != nil { next = nil }
+            return
+        }
+        // A store created before access was granted keeps returning stale or
+        // broken objects: start again with a fresh one.
+        if !storeWasAuthorized {
+            storeWasAuthorized = true
+            store = EKEventStore()
+            observeStore()
         }
         let now = Date()
         let predicate = store.predicateForEvents(withStart: now,
                                                  end: now.addingTimeInterval(24 * 3600), calendars: nil)
-        let events = store.events(matching: predicate)
-            .filter { $0.endDate > now && $0.status != .canceled }
-            .sorted { ($0.isAllDay ? 1 : 0, $0.startDate) < ($1.isAllDay ? 1 : 0, $1.startDate) }
-        next = events.first.map {
-            Event(title: $0.title ?? "Event", start: $0.startDate, end: $0.endDate,
-                  isAllDay: $0.isAllDay, color: $0.calendar?.color)
+        let events = store.events(matching: predicate).filter { event in
+            guard let start = event.startDate as Date?, let end = event.endDate as Date? else { return false }
+            return end > now && start < end.addingTimeInterval(1) && event.status != .canceled
         }
+        .sorted { ($0.isAllDay ? 1 : 0, $0.startDate) < ($1.isAllDay ? 1 : 0, $1.startDate) }
+
+        let fresh: Event? = events.first.map { event in
+            // Copy the title into our own memory while the event is still alive.
+            let title = String(decoding: Array((event.title ?? "").utf8), as: UTF8.self)
+            let rgb = event.calendar?.color?.usingColorSpace(.sRGB)
+            return Event(title: title.isEmpty ? "Event" : title,
+                         start: event.startDate, end: event.endDate, isAllDay: event.isAllDay,
+                         red: Double(rgb?.redComponent ?? 0.04),
+                         green: Double(rgb?.greenComponent ?? 0.52),
+                         blue: Double(rgb?.blueComponent ?? 1.0))
+        }
+        if fresh != next { next = fresh }
     }
+
+    /// The line under the title ("All day", "Now, until 15:00", "in 20 minutes").
+    static func subtitle(for event: Event, now: Date = Date()) -> String {
+        if event.isAllDay { return "All day" }
+        if event.start <= now { return "Now, until " + timeFormatter.string(from: event.end) }
+        return relativeFormatter.localizedString(for: event.start, relativeTo: now)
+    }
+
+    private static let timeFormatter: DateFormatter = {
+        let f = DateFormatter()
+        f.dateStyle = .none
+        f.timeStyle = .short
+        return f
+    }()
+
+    private static let relativeFormatter: RelativeDateTimeFormatter = {
+        let f = RelativeDateTimeFormatter()
+        f.dateTimeStyle = .named
+        return f
+    }()
 
     func openCalendar() {
         NSWorkspace.shared.open(URL(fileURLWithPath: "/System/Applications/Calendar.app"))
