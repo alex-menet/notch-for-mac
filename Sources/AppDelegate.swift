@@ -163,11 +163,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     func openSettings() {
         if settingsWindow == nil {
-            let window = NSWindow(contentViewController: NSHostingController(rootView: SettingsView()))
+            let controller = NSHostingController(rootView: SettingsView())
+            // The window decides its size, not the SwiftUI content. Letting the content
+            // resize the window caused layout loops (and a crash) on some pages.
+            controller.sizingOptions = []
+            let window = NSWindow(contentViewController: controller)
             window.title = "Notch for Mac — Settings"
-            window.styleMask = [.titled, .closable, .miniaturizable]
+            window.styleMask = [.titled, .closable, .miniaturizable, .resizable]
             window.isReleasedWhenClosed = false
+            window.contentMinSize = NSSize(width: 760, height: 520)
+            window.setContentSize(NSSize(width: 900, height: 640))
             window.center()
+            window.setFrameAutosaveName("NotchForMacSettings")
             settingsWindow = window
         }
         NSApp.activate(ignoringOtherApps: true)

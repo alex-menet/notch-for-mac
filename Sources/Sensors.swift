@@ -246,10 +246,12 @@ final class SMC {
     }
 
     func fans() -> [FanReading] {
-        let count = Int(number("FNum") ?? 0)
+        let count = (number("FNum") ?? 0).safeInt
         guard count > 0 else { return [] }
         return (0..<min(count, 4)).compactMap { i in
-            number("F\(i)Ac").map { FanReading(index: i, rpm: max(0, $0)) }
+            number("F\(i)Ac").flatMap { rpm in
+                rpm.isFinite && rpm >= 0 && rpm < 20_000 ? FanReading(index: i, rpm: rpm) : nil
+            }
         }
     }
 }

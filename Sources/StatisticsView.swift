@@ -35,7 +35,7 @@ struct StatisticsPane: View {
         let date: Date
         let value: Double
         let series: String
-        var id: String { "\(series)-\(date.timeIntervalSince1970)" }
+        let id = UUID()
     }
 
     @ObservedObject private var stats = SystemStats.shared
@@ -65,15 +65,15 @@ struct StatisticsPane: View {
         let s = stats.sensors
         let state = ThermalState.label
         return LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: 4), spacing: 10) {
-            tile("Processor", "\(Int(stats.cpu * 100))%", "cpu")
-            tile("Memory", stats.memoryTotal > 0 ? "\(Int(stats.memoryUsed / stats.memoryTotal * 100))%" : "—",
+            tile("Processor", "\((stats.cpu * 100).safeInt)%", "cpu")
+            tile("Memory", stats.memoryTotal > 0 ? "\((stats.memoryUsed / stats.memoryTotal * 100).safeInt)%" : "—",
                  "memorychip")
             tile("CPU temperature", celsius(s.average(.cpu)), "thermometer.medium",
-                 detail: s.hottest(.cpu).map { "hottest core \(Int($0.rounded()))°C" })
+                 detail: s.hottest(.cpu).map { "hottest core \($0.safeInt)°C" })
             tile("GPU temperature", celsius(s.average(.gpu)), "cpu.fill")
             tile("Battery temperature", celsius(s.average(.battery)), "battery.75")
             tile("Battery", BatteryMonitor.shared.percent.map { "\($0)%" } ?? "—", "bolt.batteryblock")
-            tile("Fans", s.fans.isEmpty ? "No fan" : s.fans.map { "\(Int($0.rpm)) rpm" }.joined(separator: " · "),
+            tile("Fans", s.fans.isEmpty ? "No fan" : s.fans.map { "\($0.rpm.safeInt) rpm" }.joined(separator: " · "),
                  "fan")
             tile("macOS heat level", state.text, "flame", warning: state.hot)
         }
@@ -165,7 +165,7 @@ struct StatisticsPane: View {
                 if let v = s.fan { points.append(Point(date: s.date, value: v, series: "Fan")) }
             }
         }
-        return points
+        return points.filter { $0.value.isFinite }
     }
 
     /// "Processor: average 52 °C, peak 78 °C" for the period shown.
@@ -174,7 +174,7 @@ struct StatisticsPane: View {
         let parts = bySeries.keys.sorted().compactMap { name -> String? in
             guard let values = bySeries[name]?.map(\.value), !values.isEmpty else { return nil }
             let average = values.reduce(0, +) / Double(values.count)
-            return "\(name): average \(Int(average.rounded())) \(unit), peak \(Int((values.max() ?? 0).rounded())) \(unit)"
+            return "\(name): average \(average.safeInt) \(unit), peak \((values.max() ?? 0).safeInt) \(unit)"
         }
         return parts.isEmpty ? nil : parts.joined(separator: "   ·   ")
     }

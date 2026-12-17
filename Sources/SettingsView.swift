@@ -75,13 +75,15 @@ enum SettingsSection: String, CaseIterable, Identifiable {
 struct SettingsView: View {
     @StateObject private var permissions = PermissionsState()
     @State private var section: SettingsSection? = .general
+    @State private var columns: NavigationSplitViewVisibility = .all
 
     var body: some View {
-        NavigationSplitView {
+        NavigationSplitView(columnVisibility: $columns) {
             List(SettingsSection.allCases, selection: $section) { item in
                 Label(item.rawValue, systemImage: item.symbol).tag(item)
             }
-            .navigationSplitViewColumnWidth(190)
+            .navigationSplitViewColumnWidth(min: 180, ideal: 190, max: 240)
+            .toolbar(removing: .sidebarToggle)
         } detail: {
             Group {
                 switch section ?? .general {
@@ -97,9 +99,14 @@ struct SettingsView: View {
                 case .apps: CleanerPane()
                 }
             }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             .navigationTitle((section ?? .general).rawValue)
         }
-        .frame(width: 820, height: 600)
+        // Never let a page hide the sidebar.
+        .onChange(of: columns) { _, newValue in
+            if newValue != .all { columns = .all }
+        }
+        .frame(minWidth: 760, maxWidth: .infinity, minHeight: 520, maxHeight: .infinity)
     }
 }
 
@@ -596,6 +603,7 @@ struct CleanerPane: View {
             Hint("Everything goes to the Trash: you can still put an item back. Empty the Trash to free the space. For a complete scan, give Notch for Mac Full Disk Access.")
         }
         .padding(20)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .onAppear { if model.apps.isEmpty { model.loadApps() } }
     }
 
@@ -618,8 +626,10 @@ struct CleanerPane: View {
                     }
                     .tag(app.id)
                 }
+                .frame(maxHeight: .infinity)
             }
             .frame(width: 220)
+            .frame(maxHeight: .infinity)
 
             VStack(alignment: .leading, spacing: 8) {
                 if let app = model.selectedApp {
@@ -652,7 +662,9 @@ struct CleanerPane: View {
                     Spacer()
                 }
             }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         }
+        .frame(maxHeight: .infinity)
     }
 
     // MARK: Leftovers
@@ -675,6 +687,7 @@ struct CleanerPane: View {
                     .disabled(model.checked.isEmpty)
             }
         }
+        .frame(maxHeight: .infinity, alignment: .top)
     }
 
     private func leftoverList(_ items: [Leftover]) -> some View {
@@ -699,6 +712,6 @@ struct CleanerPane: View {
                 }
             }
         }
-        .frame(minHeight: 200)
+        .frame(minHeight: 160, maxHeight: .infinity)
     }
 }

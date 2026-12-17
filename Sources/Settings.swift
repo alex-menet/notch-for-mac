@@ -185,3 +185,11 @@ enum Format {
         return "\(minutes) min"
     }
 }
+
+extension Double {
+    /// Int(self) crashes on NaN or infinity (a sensor can report garbage): this never does.
+    var safeInt: Int {
+        guard isFinite else { return 0 }
+        return Int(Swift.min(Swift.max(self.rounded(), -1_000_000_000), 1_000_000_000))
+    }
+}

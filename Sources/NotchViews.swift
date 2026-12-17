@@ -427,7 +427,7 @@ struct ToolsPage: View {
 
     private var statsBlock: some View {
         VStack(alignment: .leading, spacing: 7) {
-            gauge("CPU", value: stats.cpu, detail: "\(Int(stats.cpu * 100))%")
+            gauge("CPU", value: stats.cpu, detail: "\((stats.cpu * 100).safeInt)%")
             gauge("Memory", value: stats.memoryTotal > 0 ? stats.memoryUsed / stats.memoryTotal : 0,
                   detail: String(format: "%.1f / %.0f GB", stats.memoryUsed / 1_073_741_824,
                                  stats.memoryTotal / 1_073_741_824))
@@ -441,7 +441,7 @@ struct ToolsPage: View {
                 }
                 if let fan = stats.sensors.fans.first {
                     Image(systemName: "fan").foregroundColor(.white.opacity(0.7))
-                    Text("\(Int(fan.rpm))").foregroundColor(.white).monospacedDigit()
+                    Text("\(fan.rpm.safeInt)").foregroundColor(.white).monospacedDigit()
                 }
             }
             .lineLimit(1)
