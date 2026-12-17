@@ -57,6 +57,8 @@ final class MediaMonitor: ObservableObject {
     private var lastElapsedRaw: Double?
     private var lastPlaying = false
     private var pollTimer: Timer?
+    private let scriptQueue = DispatchQueue(label: "notchformac.applescript", qos: .utility)
+    private var appleScriptBusy = false
     private var appleScriptApp: String?
     private var artworkURL: String?
     /// Bumped on every (re)start so callbacks from an old process are ignored.
@@ -192,14 +194,35 @@ final class MediaMonitor: ObservableObject {
         pollAppleScript()
     }
 
+    /// Asks Spotify / Music what is playing. The AppleScript runs on a background queue
+    /// with a time limit, so a frozen player can never freeze the notch.
     private func pollAppleScript() {
+        guard !appleScriptBusy else { return }
+        appleScriptBusy = true
         let running = Set(NSWorkspace.shared.runningApplications.compactMap { $0.bundleIdentifier })
-        let players = [("com.spotify.client", "Spotify"), ("com.apple.Music", "Music")]
+        scriptQueue.async { [weak self] in
+            let result = Self.readPlayers(running: running)
+            DispatchQueue.main.async {
+                guard let self else { return }
+                self.appleScriptBusy = false
+                guard self.source == .appleScript else { return }
+                self.apply(result)
+            }
+        }
+    }
 
+    private struct PlayerReading {
+        let app: String
+        let bundleID: String
+        let parts: [String]
+    }
+
+    /// Background queue only.
+    private static func readPlayers(running: Set<String>) -> PlayerReading? {
+        let players = [("com.spotify.client", "Spotify"), ("com.apple.Music", "Music")]
         // Only ask apps that are already open (otherwise AppleScript would launch them).
         for (bundleID, name) in players where running.contains(bundleID) {
-            let isSpotify = name == "Spotify"
-            let extra = isSpotify ? " & linefeed & (artwork url of t)" : ""
+            let extra = name == "Spotify" ? " & linefeed & (artwork url of t)" : ""
             let script = """
             tell application "\(name)"
                 if player state is stopped then return ""
@@ -210,30 +233,38 @@ final class MediaMonitor: ObservableObject {
             guard let output = runAppleScript(script), !output.isEmpty else { continue }
             let parts = output.components(separatedBy: "\n")
             guard parts.count >= 6 else { continue }
+            return PlayerReading(app: name, bundleID: bundleID, parts: parts)
+        }
+        return nil
+    }
 
-            // Some locales write decimals with a comma.
-            func number(_ s: String) -> Double? { Double(s.replacingOccurrences(of: ",", with: ".")) }
-            var duration = number(parts[4])
-            if isSpotify, let d = duration { duration = d / 1000 } // Spotify reports milliseconds
-            let playing = parts[3] == "true"
-
-            var artwork = nowPlaying?.bundleID == bundleID ? nowPlaying?.artwork : nil
-            if isSpotify, parts.count >= 7, parts[6] != artworkURL {
-                artworkURL = parts[6]
-                artwork = nil
-                loadArtwork(from: parts[6])
-            }
-
-            appleScriptApp = name
-            nowPlaying = NowPlaying(
-                title: parts[0], artist: parts[1], album: parts[2],
-                playing: playing, duration: duration, elapsed: number(parts[5]),
-                elapsedAt: Date(), bundleID: bundleID, artwork: artwork
-            )
+    private func apply(_ reading: PlayerReading?) {
+        guard let reading else {
+            appleScriptApp = nil
+            if nowPlaying != nil { nowPlaying = nil }
             return
         }
-        appleScriptApp = nil
-        nowPlaying = nil
+        let parts = reading.parts
+        let isSpotify = reading.app == "Spotify"
+        // Some locales write decimals with a comma.
+        func number(_ s: String) -> Double? { Double(s.replacingOccurrences(of: ",", with: ".")) }
+        var duration = number(parts[4])
+        if isSpotify, let d = duration { duration = d / 1000 } // Spotify reports milliseconds
+        let playing = parts[3] == "true"
+
+        var artwork = nowPlaying?.bundleID == reading.bundleID ? nowPlaying?.artwork : nil
+        if isSpotify, parts.count >= 7, parts[6] != artworkURL {
+            artworkURL = parts[6]
+            artwork = nil
+            loadArtwork(from: parts[6])
+        }
+
+        appleScriptApp = reading.app
+        nowPlaying = NowPlaying(
+            title: parts[0], artist: parts[1], album: parts[2],
+            playing: playing, duration: duration, elapsed: number(parts[5]),
+            elapsedAt: Date(), bundleID: reading.bundleID, artwork: artwork
+        )
     }
 
     private func loadArtwork(from string: String) {
@@ -247,11 +278,26 @@ final class MediaMonitor: ObservableObject {
         }.resume()
     }
 
+    /// Runs AppleScript through osascript with a 3-second limit (background queue only).
     @discardableResult
-    private func runAppleScript(_ code: String) -> String? {
-        var error: NSDictionary?
-        let result = NSAppleScript(source: code)?.executeAndReturnError(&error)
-        return error == nil ? result?.stringValue : nil
+    private static func runAppleScript(_ code: String) -> String? {
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
+        process.arguments = ["-e", code]
+        let output = Pipe()
+        process.standardOutput = output
+        process.standardError = FileHandle.nullDevice
+        let done = DispatchSemaphore(value: 0)
+        process.terminationHandler = { _ in done.signal() }
+        do { try process.run() } catch { return nil }
+
+        if done.wait(timeout: .now() + 3) == .timedOut {
+            process.terminate()
+            return nil
+        }
+        guard process.terminationStatus == 0 else { return nil }
+        let data = output.fileHandleForReading.readDataToEndOfFile()
+        return String(data: data, encoding: .utf8)?.trimmingCharacters(in: .newlines)
     }
 
     // MARK: - Commands
@@ -267,8 +313,8 @@ final class MediaMonitor: ObservableObject {
             p.arguments = [command]
             try? p.run()
         } else if let app = appleScriptApp {
-            runAppleScript("tell application \"\(app)\" to \(appleScript)")
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { self.pollAppleScript() }
+            scriptQueue.async { Self.runAppleScript("tell application \"\(app)\" to \(appleScript)") }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { self.pollAppleScript() }
         }
     }
 

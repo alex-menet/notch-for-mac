@@ -129,6 +129,20 @@ As with any rebuild, macOS asks for the permissions again afterwards.
 - Key presses are only inspected to spot Cmd+Tab; nothing is recorded.
 - Claude Code usage is read from the logs it already writes on your Mac (`~/.claude`).
 
+## Safety
+
+Notch for Mac sees every scroll and key press before other apps (that is how reverse scrolling and Cmd+Tab work), so it is built to never get in the way:
+
+- That hook runs on its own thread and never waits for the rest of the app. If the app's main thread stalls, every event goes straight through to macOS.
+- If macOS reports the hook as too slow three times within a minute, it is switched off and a banner tells you. Resume it from the menu bar icon.
+- **Control + Option + Command + Esc** pauses scrolling, Cmd+Tab and volume-key handling at any time. **Pause / Resume** is also in the menu bar icon.
+- If the app quits unexpectedly twice in a row, it restarts in safe mode with those features paused.
+- The Cmd+Tab panel closes by itself as soon as Cmd is no longer held.
+- Updates only install an exact commit reported by GitHub, downloaded over HTTPS.
+- The app cleaner only moves app bundles from the Applications folders, and items directly inside the scanned `~/Library` folders, to the Trash. Apple apps and system folders are never touched.
+
+**If your Mac ever stops responding to the keyboard or mouse**, press Control + Option + Command + Esc. If that is not enough, quit the app from another Mac or over SSH with `pkill -x NotchForMac`, or hold the power button. Then please open an issue with the crash report (`~/Library/Logs/DiagnosticReports/NotchForMac*.ips`).
+
 ## Known limitations
 
 - **Notifications**: macOS does not let any app read other apps' notifications. The notch relies on Dock badges, except for iMessage/SMS whose text can be read with Full Disk Access.

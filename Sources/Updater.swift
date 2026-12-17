@@ -57,9 +57,20 @@ final class Updater: ObservableObject {
             guard let text = info[key] as? String, !text.isEmpty else { return nil }
             return text
         }
-        repository = value("NFMRepository") ?? "alex-menet/notch-for-mac"
-        branch = value("NFMBranch") ?? "main"
-        currentCommit = value("NFMCommit") ?? ""
+        // Only accept plain "owner/name", a simple branch name and a hex commit:
+        // these end up in URLs and in the update script's arguments.
+        let repo = value("NFMRepository") ?? ""
+        repository = repo.range(of: #"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$"#, options: .regularExpression) != nil
+            ? repo : "alex-menet/notch-for-mac"
+        let branchName = value("NFMBranch") ?? ""
+        branch = branchName.range(of: #"^[A-Za-z0-9_./-]+$"#, options: .regularExpression) != nil
+            ? branchName : "main"
+        let commit = value("NFMCommit") ?? ""
+        currentCommit = Self.isCommit(commit) ? commit : ""
+    }
+
+    static func isCommit(_ text: String) -> Bool {
+        text.range(of: "^[0-9a-f]{40}$", options: .regularExpression) != nil
     }
 
     // MARK: - Checking
@@ -82,7 +93,7 @@ final class Updater: ObservableObject {
 
         fetchJSON("repos/\(repository)/commits/\(branch)") { [weak self] json, error in
             guard let self else { return }
-            guard let json, let sha = json["sha"] as? String else {
+            guard let json, let sha = json["sha"] as? String, Self.isCommit(sha) else {
                 self.finishCheck(nil, error: error ?? "Unexpected answer from GitHub.")
                 return
             }
@@ -180,7 +191,11 @@ final class Updater: ObservableObject {
     /// `install.sh` quits this app and opens the new one when it is done.
     func install() {
         guard state != .installing else { return }
-        let target = latest?.sha ?? branch
+        // Always install an exact commit that GitHub reported, never a moving branch.
+        guard let target = latest?.sha, Self.isCommit(target) else {
+            state = .failed("Check for updates first.")
+            return
+        }
 
         let fm = FileManager.default
         try? fm.createDirectory(at: supportFolder, withIntermediateDirectories: true)
@@ -199,15 +214,21 @@ final class Updater: ObservableObject {
         WORK="$(mktemp -d)"
         trap 'rm -rf "$WORK"' EXIT
         echo "Downloading the new version…"
-        curl -fsSL "https://github.com/${REPO}/archive/${REF}.tar.gz" -o "$WORK/source.tar.gz"
+        curl -fsSL --proto '=https' --tlsv1.2 --max-time 300 \\
+            "https://github.com/${REPO}/archive/${REF}.tar.gz" -o "$WORK/source.tar.gz"
         tar -xzf "$WORK/source.tar.gz" -C "$WORK"
         SOURCE="$(find "$WORK" -mindepth 1 -maxdepth 1 -type d | head -n 1)"
+        case "$SOURCE" in
+            *"$REF") ;;
+            *) echo "ERROR: the downloaded archive is not the expected version."; exit 1 ;;
+        esac
         cd "$SOURCE"
         echo "Building… (about a minute)"
         NFM_COMMIT="$REF" NFM_REPOSITORY="$REPO" bash ./install.sh
         """
         do {
             try script.write(to: scriptURL, atomically: true, encoding: .utf8)
+            try fm.setAttributes([.posixPermissions: 0o700], ofItemAtPath: scriptURL.path)
             fm.createFile(atPath: logURL.path, contents: nil)
             let log = try FileHandle(forWritingTo: logURL)
 

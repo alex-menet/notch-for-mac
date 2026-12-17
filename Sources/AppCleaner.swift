@@ -26,6 +26,9 @@ struct Leftover: Identifiable, Hashable {
     let url: URL
     let location: String   // e.g. "Caches", "Application Support"
     let size: Int64
+    /// True when the name is the app's identifier; false when only the app's name matched
+    /// (then it is not pre-selected, because another app could use the same name).
+    var exactMatch = true
 
     var id: String { url.path }
     var name: String { url.lastPathComponent }
@@ -87,11 +90,16 @@ enum AppCleaner {
             .map { $0.lowercased() }
             .filter { $0.count >= 3 })
 
+        func exact(_ entry: String) -> Bool {
+            let stem = stripExtensions(entry.lowercased())
+            return stem == id || stem.hasPrefix(id + ".") || stem.hasSuffix("." + id)
+        }
         return scan { entry in
-            let lower = entry.lowercased()
-            let stem = stripExtensions(lower)
-            if stem == id || stem.hasPrefix(id + ".") || stem.hasSuffix("." + id) { return true }
-            return names.contains(stem)
+            exact(entry) || names.contains(stripExtensions(entry.lowercased()))
+        }.map { item in
+            var item = item
+            item.exactMatch = exact(item.url.lastPathComponent)
+            return item
         }
     }
 
@@ -127,6 +135,7 @@ enum AppCleaner {
     static func moveToTrash(_ urls: [URL]) -> [URL] {
         var failed: [URL] = []
         for url in urls {
+            guard isSafeToTrash(url) else { failed.append(url); continue }
             do { try FileManager.default.trashItem(at: url, resultingItemURL: nil) }
             catch { failed.append(url) }
         }
@@ -140,6 +149,31 @@ enum AppCleaner {
         }
         Thread.sleep(forTimeInterval: 0.8) // let it quit and save its state
         return moveToTrash([app.url] + files.map(\.url))
+    }
+
+    // MARK: - Safety
+
+    /// Last check before anything is moved: only an app bundle in /Applications or
+    /// ~/Applications, or an item directly inside one of the scanned ~/Library folders.
+    /// Never a system folder, an Apple app, Notch for Mac itself, or a folder itself.
+    static func isSafeToTrash(_ url: URL) -> Bool {
+        // Resolve the parent folder (not the item: trashing a link only trashes the link).
+        let parent = url.deletingLastPathComponent().resolvingSymlinksInPath().standardizedFileURL.path
+        let name = url.lastPathComponent
+        guard !name.isEmpty, name != ".", name != "..", !name.hasPrefix("com.apple.") else { return false }
+
+        if url.pathExtension == "app" {
+            let roots = ["/Applications", home.appendingPathComponent("Applications").path]
+            guard roots.contains(where: { parent == $0 || parent.hasPrefix($0 + "/") }) else { return false }
+            guard let bundle = Bundle(url: url)?.bundleIdentifier,
+                  !bundle.hasPrefix("com.apple."), bundle != myBundleID else { return false }
+            return true
+        }
+
+        let library = home.appendingPathComponent("Library").resolvingSymlinksInPath().path
+        return libraryFolders.contains { folder in
+            parent == library + "/" + folder.path
+        }
     }
 
     // MARK: - Helpers
@@ -243,7 +277,7 @@ final class CleanerModel: ObservableObject {
             DispatchQueue.main.async {
                 guard self.selectedApp == app else { return }
                 self.appFiles = files
-                self.checked = Set(files.map(\.id))
+                self.checked = Set(files.filter(\.exactMatch).map(\.id))
                 self.busy = false
             }
         }
@@ -284,12 +318,19 @@ final class CleanerModel: ObservableObject {
 
     func trashCheckedOrphans() {
         let chosen = orphans.filter { checked.contains($0.id) }
-        let failed = AppCleaner.moveToTrash(chosen.map(\.url))
-        orphans.removeAll { checked.contains($0.id) && !failed.contains($0.url) }
-        checked = []
-        message = failed.isEmpty
-            ? "\(chosen.count) item(s) moved to the Trash."
-            : "\(failed.count) item(s) could not be moved."
+        busy = true
+        queue.async {
+            let failed = AppCleaner.moveToTrash(chosen.map(\.url))
+            DispatchQueue.main.async {
+                let moved = Set(chosen.map(\.url)).subtracting(failed)
+                self.orphans.removeAll { moved.contains($0.url) }
+                self.checked = []
+                self.busy = false
+                self.message = failed.isEmpty
+                    ? "\(chosen.count) item(s) moved to the Trash."
+                    : "\(failed.count) item(s) could not be moved."
+            }
+        }
     }
 
     func total(of items: [Leftover]) -> Int64 {

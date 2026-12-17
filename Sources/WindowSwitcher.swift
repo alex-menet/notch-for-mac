@@ -20,6 +20,8 @@ final class WindowSwitcher {
     let model = SwitcherModel()
     private(set) var isActive = false
     private var showWork: DispatchWorkItem?
+    private var safetyTimer: Timer?
+    private var startedAt = Date()
 
     private lazy var panel: NSPanel = {
         let panel = NSPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel],
@@ -44,6 +46,18 @@ final class WindowSwitcher {
 
     private func begin() {
         isActive = true
+        startedAt = Date()
+        // Safety net: if the Cmd release was missed, never leave the full-screen
+        // panel up (it would catch every click). Checked 10 times a second.
+        safetyTimer?.invalidate()
+        let timer = Timer(timeInterval: 0.1, repeats: true) { [weak self] _ in
+            guard let self, self.isActive else { return }
+            let commandHeld = CGEventSource.flagsState(.combinedSessionState).contains(.maskCommand)
+            if !commandHeld { self.commit() }
+            else if Date().timeIntervalSince(self.startedAt) > 30 { self.cancel() }
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        safetyTimer = timer
         let catalog = WindowCatalog.shared
         var list = catalog.visibleWindows()
         if Prefs.switcherIncludeHiddenApps {
@@ -86,6 +100,9 @@ final class WindowSwitcher {
 
     private func end() {
         isActive = false
+        TapState.shared.switcherActive = false
+        safetyTimer?.invalidate()
+        safetyTimer = nil
         showWork?.cancel()
         panel.orderOut(nil)
     }

@@ -55,6 +55,10 @@ enum Keys {
     static let autoCheckUpdates = "autoCheckUpdates"
     static let lastAnnouncedUpdate = "lastAnnouncedUpdate"
 
+    // Crash-loop protection
+    static let cleanExit = "cleanExit"
+    static let quickCrashCount = "quickCrashCount"
+
     /// Default values, used until you change something.
     static func registerDefaults() {
         UserDefaults.standard.register(defaults: [

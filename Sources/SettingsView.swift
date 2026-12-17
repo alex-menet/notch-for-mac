@@ -74,39 +74,66 @@ enum SettingsSection: String, CaseIterable, Identifiable {
 
 struct SettingsView: View {
     @StateObject private var permissions = PermissionsState()
-    @State private var section: SettingsSection? = .general
-    @State private var columns: NavigationSplitViewVisibility = .all
+    @State private var section: SettingsSection = .general
 
+    // A plain sidebar + page layout. (NavigationSplitView hid its sidebar and let
+    // pages slide under the title bar on some pages, so it is not used.)
     var body: some View {
-        NavigationSplitView(columnVisibility: $columns) {
-            List(SettingsSection.allCases, selection: $section) { item in
-                Label(item.rawValue, systemImage: item.symbol).tag(item)
-            }
-            .navigationSplitViewColumnWidth(min: 180, ideal: 190, max: 240)
-            .toolbar(removing: .sidebarToggle)
-        } detail: {
-            Group {
-                switch section ?? .general {
-                case .general: GeneralPane(permissions: permissions)
-                case .notch: NotchPane()
-                case .music: MusicPane()
-                case .ai: AIPane()
-                case .tools: ToolsPane()
-                case .statistics: StatisticsPane()
-                case .windows: WindowsPane(permissions: permissions)
-                case .notifications: NotificationsPane(permissions: permissions)
-                case .scrolling: ScrollingPane(permissions: permissions)
-                case .apps: CleanerPane()
-                }
+        HStack(spacing: 0) {
+            sidebar
+            Divider()
+            VStack(alignment: .leading, spacing: 0) {
+                Text(section.rawValue)
+                    .font(.title2.weight(.semibold))
+                    .padding(.horizontal, 20)
+                    .padding(.top, 14)
+                    .padding(.bottom, 4)
+                page
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            .navigationTitle((section ?? .general).rawValue)
-        }
-        // Never let a page hide the sidebar.
-        .onChange(of: columns) { _, newValue in
-            if newValue != .all { columns = .all }
+            .clipped()
         }
         .frame(minWidth: 760, maxWidth: .infinity, minHeight: 520, maxHeight: .infinity)
+    }
+
+    private var sidebar: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 2) {
+                ForEach(SettingsSection.allCases) { item in
+                    Button { section = item } label: {
+                        Label(item.rawValue, systemImage: item.symbol)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 6)
+                            .foregroundColor(section == item ? .white : .primary)
+                            .background(RoundedRectangle(cornerRadius: 6)
+                                .fill(section == item ? Color.accentColor : .clear))
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .padding(10)
+        }
+        .frame(width: 200)
+        .frame(maxHeight: .infinity)
+        .background(Color(nsColor: .windowBackgroundColor).opacity(0.6))
+    }
+
+    @ViewBuilder private var page: some View {
+        switch section {
+        case .general: GeneralPane(permissions: permissions)
+        case .notch: NotchPane()
+        case .music: MusicPane()
+        case .ai: AIPane()
+        case .tools: ToolsPane()
+        case .statistics: StatisticsPane()
+        case .windows: WindowsPane(permissions: permissions)
+        case .notifications: NotificationsPane(permissions: permissions)
+        case .scrolling: ScrollingPane(permissions: permissions)
+        case .apps: CleanerPane()
+        }
     }
 }
 
@@ -617,15 +644,28 @@ struct CleanerPane: View {
         HStack(alignment: .top, spacing: 14) {
             VStack(spacing: 6) {
                 TextField("Search", text: $search).textFieldStyle(.roundedBorder)
-                List(filteredApps, selection: Binding(
-                    get: { model.selectedApp?.id },
-                    set: { id in model.select(model.apps.first { $0.id == id }) })) { app in
-                    HStack {
-                        Image(nsImage: app.icon).resizable().frame(width: 20, height: 20)
-                        Text(app.name)
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: 1) {
+                        ForEach(filteredApps) { app in
+                            let selected = model.selectedApp?.id == app.id
+                            Button { model.select(app) } label: {
+                                HStack {
+                                    Image(nsImage: app.icon).resizable().frame(width: 20, height: 20)
+                                    Text(app.name).lineLimit(1)
+                                    Spacer(minLength: 0)
+                                }
+                                .padding(.horizontal, 8).padding(.vertical, 4)
+                                .foregroundColor(selected ? .white : .primary)
+                                .background(RoundedRectangle(cornerRadius: 6)
+                                    .fill(selected ? Color.accentColor : .clear))
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                        }
                     }
-                    .tag(app.id)
+                    .padding(4)
                 }
+                .background(RoundedRectangle(cornerRadius: 8).fill(Color.secondary.opacity(0.06)))
                 .frame(maxHeight: .infinity)
             }
             .frame(width: 220)
@@ -691,27 +731,35 @@ struct CleanerPane: View {
     }
 
     private func leftoverList(_ items: [Leftover]) -> some View {
-        List(items) { item in
-            Toggle(isOn: Binding(
-                get: { model.checked.contains(item.id) },
-                set: { on in
-                    if on { model.checked.insert(item.id) } else { model.checked.remove(item.id) }
-                })) {
-                HStack {
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text(item.name).lineLimit(1).truncationMode(.middle)
-                        Text(item.location).font(.caption).foregroundColor(.secondary)
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: 4) {
+                ForEach(items) { item in
+                    Toggle(isOn: Binding(
+                        get: { model.checked.contains(item.id) },
+                        set: { on in
+                            if on { model.checked.insert(item.id) } else { model.checked.remove(item.id) }
+                        })) {
+                        HStack {
+                            VStack(alignment: .leading, spacing: 1) {
+                                Text(item.name).lineLimit(1).truncationMode(.middle)
+                                Text(item.location + (item.exactMatch ? "" : " · matched by name, check it"))
+                                    .font(.caption).foregroundColor(.secondary)
+                            }
+                            Spacer()
+                            Text(AppCleaner.formatted(item.size)).font(.caption).monospacedDigit()
+                            Button {
+                                NSWorkspace.shared.activateFileViewerSelecting([item.url])
+                            } label: { Image(systemName: "magnifyingglass") }
+                            .buttonStyle(.borderless)
+                            .help("Show in Finder")
+                        }
                     }
-                    Spacer()
-                    Text(AppCleaner.formatted(item.size)).font(.caption).monospacedDigit()
-                    Button {
-                        NSWorkspace.shared.activateFileViewerSelecting([item.url])
-                    } label: { Image(systemName: "magnifyingglass") }
-                    .buttonStyle(.borderless)
-                    .help("Show in Finder")
+                    .padding(.horizontal, 6)
                 }
             }
+            .padding(6)
         }
+        .background(RoundedRectangle(cornerRadius: 8).fill(Color.secondary.opacity(0.06)))
         .frame(minHeight: 160, maxHeight: .infinity)
     }
 }

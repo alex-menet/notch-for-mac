@@ -30,6 +30,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         AppDelegate.shared = self
         Keys.registerDefaults()
+        let safeMode = detectCrashLoop()
+
+        // Accessibility calls to a frozen app wait 6 s by default: cap them at 0.5 s.
+        AXUIElementSetMessagingTimeout(AXUIElementCreateSystemWide(), 0.5)
 
         setUpStatusItem()
         notch = NotchWindowController()
@@ -49,6 +53,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         defaultsObserver = NotificationCenter.default.addObserver(
             forName: UserDefaults.didChangeNotification, object: nil, queue: .main) { _ in
                 MessagesMonitor.shared.refresh()
+                TapState.shared.reloadConfig()
             }
 
         enableLaunchAtLoginOnFirstRun()
@@ -57,6 +62,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         // macOS shows its prompt the first time; then we retry every 2 seconds.
         _ = EventTap.hasPermission(prompt: true)
         tryStartEventTap()
+        if safeMode { EventTap.pause(reason: .safeMode) }
         if !EventTap.isRunning {
             retryTimer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in
                 self?.tryStartEventTap()
@@ -71,7 +77,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        UserDefaults.standard.set(true, forKey: Keys.cleanExit)
         SystemStats.shared.saveNow()
+    }
+
+    /// Crash-loop protection. If the app quit unexpectedly twice in a row within
+    /// 2 minutes of starting, it starts with the input features paused.
+    private func detectCrashLoop() -> Bool {
+        let d = UserDefaults.standard
+        let crashedLastTime = !d.bool(forKey: Keys.cleanExit) && d.object(forKey: Keys.cleanExit) != nil
+        let count = crashedLastTime ? d.integer(forKey: Keys.quickCrashCount) + 1 : 0
+        d.set(count, forKey: Keys.quickCrashCount)
+        d.set(false, forKey: Keys.cleanExit)
+        // Running for 2 minutes = healthy: reset the counter.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 120) {
+            d.set(0, forKey: Keys.quickCrashCount)
+        }
+        return count >= 2
     }
 
     private func tryStartEventTap() {
@@ -110,6 +132,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             warning.target = self
             menu.addItem(warning)
         }
+        if EventTap.isPaused {
+            let resume = NSMenuItem(title: "▶️ Resume scrolling, Cmd+Tab and volume keys",
+                                    action: #selector(resumeInput), keyEquivalent: "")
+            resume.target = self
+            menu.addItem(resume)
+        }
         if Updater.shared.state == .available {
             let update = NSMenuItem(title: "⬆️ Update available: install now",
                                     action: #selector(installUpdate), keyEquivalent: "")
@@ -131,6 +159,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
 
         menu.addItem(.separator())
+        if EventTap.isRunning && !EventTap.isPaused {
+            let pause = NSMenuItem(title: "Pause scrolling, Cmd+Tab and volume keys",
+                                   action: #selector(pauseInput), keyEquivalent: "")
+            pause.target = self
+            menu.addItem(pause)
+        }
         let settings = NSMenuItem(title: "Settings…", action: #selector(openSettingsFromMenu), keyEquivalent: ",")
         settings.target = self
         menu.addItem(settings)
@@ -150,6 +184,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc private func openSettingsFromMenu() { openSettings() }
 
     @objc private func installUpdate() { Updater.shared.install() }
+    @objc private func pauseInput() { EventTap.pause() }
+    @objc private func resumeInput() { EventTap.resume() }
 
     /// Checks now and opens the settings, where the result is shown.
     @objc private func checkForUpdates() {

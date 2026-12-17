@@ -30,6 +30,7 @@ final class BadgeMonitor: ObservableObject {
     @Published private(set) var badges: [DockBadge] = []
     private var timer: Timer?
     private var firstRead = true
+    private var reading = false
 
     func start() {
         timer?.invalidate()
@@ -43,7 +44,19 @@ final class BadgeMonitor: ObservableObject {
             firstRead = true
             return
         }
-        let fresh = Self.readDockBadges()
+        guard !reading else { return }
+        reading = true
+        DispatchQueue.global(qos: .utility).async { [weak self] in
+            let fresh = Self.readDockBadges()   // AX calls: never on the main thread
+            DispatchQueue.main.async {
+                self?.reading = false
+                self?.process(fresh)
+            }
+        }
+    }
+
+    private func process(_ fresh: [DockBadge]) {
+        guard Prefs.notificationsEnabled else { return }
         let old = Dictionary(badges.map { ($0.name, $0.label) }, uniquingKeysWith: { first, _ in first })
 
         if !firstRead && Prefs.showBadgeToasts {

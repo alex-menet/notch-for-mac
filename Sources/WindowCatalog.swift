@@ -146,7 +146,14 @@ final class WindowCatalog: ObservableObject {
                 guard let image = try? await SCScreenshotManager.captureImage(contentFilter: filter,
                                                                               configuration: config) else { continue }
                 let picture = NSImage(cgImage: image, size: NSSize(width: image.width, height: image.height))
-                await MainActor.run { self.thumbnails[id] = picture }
+                await MainActor.run {
+                    self.thumbnails[id] = picture
+                    // Keep memory bounded: forget thumbnails of windows not asked for lately.
+                    if self.thumbnails.count > 80 {
+                        let keep = Set(wanted)
+                        self.thumbnails = self.thumbnails.filter { keep.contains($0.key) }
+                    }
+                }
             }
         }
     }
