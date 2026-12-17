@@ -1,10 +1,12 @@
 import SwiftUI
-import Charts
 
 // ─────────────────────────────────────────────────────────────────────────────
 // "Statistics" page of the settings window: live values and history charts
 // (temperatures, processor, memory, battery, fans). History is kept for a week
 // in ~/Library/Application Support/Notch for Mac/history.json.
+//
+// Built only from basic SwiftUI views (stacks, text, shapes): the chart is drawn
+// by hand with a Path, which keeps this page simple and predictable.
 // ─────────────────────────────────────────────────────────────────────────────
 
 struct StatisticsPane: View {
@@ -30,17 +32,9 @@ struct StatisticsPane: View {
         }
     }
 
-    /// One point of one line of the chart.
-    struct Point: Identifiable {
-        let date: Date
-        let value: Double
-        let series: String
-        let id = UUID()
-    }
-
     @ObservedObject private var stats = SystemStats.shared
     @State private var metric: Metric = .temperature
-    @State private var range: Period = .hour
+    @State private var period: Period = .hour
     @State private var showAllSensors = false
 
     var body: some View {
@@ -56,6 +50,7 @@ struct StatisticsPane: View {
                 }
             }
             .padding(20)
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 
@@ -64,32 +59,39 @@ struct StatisticsPane: View {
     private var currentValues: some View {
         let s = stats.sensors
         let state = ThermalState.label
-        return LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: 4), spacing: 10) {
-            tile("Processor", "\((stats.cpu * 100).safeInt)%", "cpu")
-            tile("Memory", stats.memoryTotal > 0 ? "\((stats.memoryUsed / stats.memoryTotal * 100).safeInt)%" : "—",
-                 "memorychip")
-            tile("CPU temperature", celsius(s.average(.cpu)), "thermometer.medium",
-                 detail: s.hottest(.cpu).map { "hottest core \($0.safeInt)°C" })
-            tile("GPU temperature", celsius(s.average(.gpu)), "cpu.fill")
-            tile("Battery temperature", celsius(s.average(.battery)), "battery.75")
-            tile("Battery", BatteryMonitor.shared.percent.map { "\($0)%" } ?? "—", "bolt.batteryblock")
-            tile("Fans", s.fans.isEmpty ? "No fan" : s.fans.map { "\($0.rpm.safeInt) rpm" }.joined(separator: " · "),
-                 "fan")
-            tile("macOS heat level", state.text, "flame", warning: state.hot)
+        let memory = stats.memoryTotal > 0 ? "\((stats.memoryUsed / stats.memoryTotal * 100).safeInt)%" : "—"
+        let fans = s.fans.isEmpty ? "No fan" : s.fans.map { "\($0.rpm.safeInt) rpm" }.joined(separator: " · ")
+        let hottest = s.hottest(.cpu).map { "hottest \($0.safeInt) °C" }
+        let battery = BatteryMonitor.shared.percent.map { "\($0)%" } ?? "—"
+
+        return VStack(spacing: 10) {
+            HStack(spacing: 10) {
+                tile("Processor", "\((stats.cpu * 100).safeInt)%", "cpu")
+                tile("Memory", memory, "memorychip")
+                tile("CPU temperature", celsius(s.average(.cpu)), "thermometer.medium", detail: hottest)
+                tile("GPU temperature", celsius(s.average(.gpu)), "cpu.fill")
+            }
+            HStack(spacing: 10) {
+                tile("Battery temperature", celsius(s.average(.battery)), "battery.75")
+                tile("Battery", battery, "bolt.fill")
+                tile("Fans", fans, "fan")
+                tile("macOS heat level", state.text, "flame", warning: state.hot)
+            }
         }
     }
 
     private func celsius(_ value: Double?) -> String {
-        value.map { String(format: "%.1f °C", $0) } ?? "—"
+        guard let value, value.isFinite else { return "—" }
+        return String(format: "%.1f", value) + " °C"
     }
 
     private func tile(_ title: String, _ value: String, _ symbol: String,
                       detail: String? = nil, warning: Bool = false) -> some View {
         VStack(alignment: .leading, spacing: 4) {
-            Label(title, systemImage: symbol).font(.caption).foregroundColor(.secondary)
+            Label(title, systemImage: symbol).font(.caption).foregroundColor(.secondary).lineLimit(1)
             Text(value).font(.system(size: 17, weight: .semibold)).foregroundColor(warning ? .orange : .primary)
                 .lineLimit(1).minimumScaleFactor(0.6)
-            if let detail { Text(detail).font(.caption2).foregroundColor(.secondary) }
+            Text(detail ?? " ").font(.caption2).foregroundColor(.secondary).lineLimit(1)
         }
         .padding(10)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -99,30 +101,37 @@ struct StatisticsPane: View {
     // MARK: Chart
 
     private var chartCard: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        let series = chartSeries
+        return VStack(alignment: .leading, spacing: 10) {
             HStack {
                 Picker("Show", selection: $metric) {
                     ForEach(Metric.allCases) { Text($0.rawValue).tag($0) }
                 }
                 .frame(width: 220)
                 Spacer()
-                Picker("Period", selection: $range) {
+                Picker("Period", selection: $period) {
                     ForEach(Period.allCases) { Text($0.rawValue).tag($0) }
                 }
                 .pickerStyle(.segmented)
+                .labelsHidden()
                 .frame(width: 260)
             }
 
-            let points = chartPoints
-            if points.isEmpty {
+            if series.allSatisfy({ $0.points.count < 2 }) {
                 Text("Not enough data yet: come back in a few minutes.")
                     .foregroundColor(.secondary)
                     .frame(maxWidth: .infinity, minHeight: 220)
             } else {
-                StatsChart(points: points, unit: unit)
+                LineChart(series: series, unit: unit,
+                          start: Date().addingTimeInterval(-period.seconds), end: Date())
                     .frame(height: 220)
-                if let summary = summary(points) {
-                    Text(summary).font(.caption).foregroundColor(.secondary)
+                HStack(spacing: 14) {
+                    ForEach(series) { line in
+                        HStack(spacing: 5) {
+                            Circle().fill(line.color).frame(width: 8, height: 8)
+                            Text(summary(of: line)).font(.caption).foregroundColor(.secondary)
+                        }
+                    }
                 }
             }
         }
@@ -138,66 +147,64 @@ struct StatisticsPane: View {
         }
     }
 
-    private var chartPoints: [Point] {
-        let from = Date().addingTimeInterval(-range.seconds)
-        var samples = stats.history.filter { $0.date >= from }
+    private var chartSeries: [LineChart.Series] {
+        let from = Date().addingTimeInterval(-period.seconds)
+        var samples = stats.history.filter { $0.date >= from }.sorted { $0.date < $1.date }
         // Keep the chart light: at most ~400 points per line.
         let step = max(1, samples.count / 400)
         if step > 1 { samples = samples.enumerated().filter { $0.offset % step == 0 }.map(\.element) }
 
-        var points: [Point] = []
-        for s in samples {
-            switch metric {
-            case .temperature:
-                if let v = s.cpuTemp { points.append(Point(date: s.date, value: v, series: "Processor")) }
-                if let v = s.gpuTemp { points.append(Point(date: s.date, value: v, series: "Graphics")) }
-                if let v = s.batteryTemp { points.append(Point(date: s.date, value: v, series: "Battery")) }
-            case .cpu: points.append(Point(date: s.date, value: s.cpu, series: "Processor"))
-            case .memory: points.append(Point(date: s.date, value: s.memory, series: "Memory"))
-            case .battery:
-                if let v = s.battery { points.append(Point(date: s.date, value: v, series: "Charge")) }
-            case .fan:
-                if let v = s.fan { points.append(Point(date: s.date, value: v, series: "Fan")) }
+        func line(_ name: String, _ color: Color, _ value: (StatsSample) -> Double?) -> LineChart.Series {
+            let points = samples.compactMap { sample -> LineChart.Point? in
+                guard let v = value(sample), v.isFinite else { return nil }
+                return LineChart.Point(date: sample.date, value: v)
             }
+            return LineChart.Series(name: name, color: color, points: points)
         }
-        // Clean data only: finite values, one point per series and date, sorted by time.
-        var seen = Set<String>()
-        return points
-            .filter { $0.value.isFinite && $0.date.timeIntervalSince1970.isFinite }
-            .sorted { $0.date < $1.date }
-            .filter { seen.insert("\($0.series)|\($0.date.timeIntervalSince1970)").inserted }
+
+        let all: [LineChart.Series]
+        switch metric {
+        case .temperature:
+            all = [line("Processor", .orange) { $0.cpuTemp },
+                   line("Graphics", .purple) { $0.gpuTemp },
+                   line("Battery", .green) { $0.batteryTemp }]
+        case .cpu: all = [line("Processor", .blue) { $0.cpu }]
+        case .memory: all = [line("Memory", .teal) { $0.memory }]
+        case .battery: all = [line("Charge", .green) { $0.battery }]
+        case .fan: all = [line("Fan", .gray) { $0.fan }]
+        }
+        return all.filter { !$0.points.isEmpty }
     }
 
-    /// "Processor: average 52 °C, peak 78 °C" for the period shown.
-    private func summary(_ points: [Point]) -> String? {
-        let bySeries = Dictionary(grouping: points, by: \.series)
-        let parts = bySeries.keys.sorted().compactMap { name -> String? in
-            guard let values = bySeries[name]?.map(\.value), !values.isEmpty else { return nil }
-            let average = values.reduce(0, +) / Double(values.count)
-            return "\(name): average \(average.safeInt) \(unit), peak \((values.max() ?? 0).safeInt) \(unit)"
-        }
-        return parts.isEmpty ? nil : parts.joined(separator: "   ·   ")
+    /// "Processor: avg 52 °C, peak 78 °C"
+    private func summary(of line: LineChart.Series) -> String {
+        let values = line.points.map(\.value)
+        guard !values.isEmpty else { return line.name }
+        let average = values.reduce(0, +) / Double(values.count)
+        let peak = values.max() ?? 0
+        return "\(line.name): avg \(average.safeInt) \(unit), peak \(peak.safeInt) \(unit)"
     }
 
     // MARK: Every sensor
 
     private var sensorList: some View {
-        DisclosureGroup("All sensors (\(stats.sensors.readings.count))", isExpanded: $showAllSensors) {
+        let readings = stats.sensors.readings
+        return DisclosureGroup("All sensors (\(readings.count))", isExpanded: $showAllSensors) {
             VStack(alignment: .leading, spacing: 4) {
-                ForEach(SensorReading.Group.allCases, id: \.self) { group in
-                    let readings = stats.sensors.readings.filter { $0.group == group }
-                    if !readings.isEmpty {
+                ForEach(SensorReading.Group.allCases, id: \.rawValue) { group in
+                    let inGroup = readings.filter { $0.group == group }
+                    if !inGroup.isEmpty {
                         Text(group.rawValue).font(.caption.weight(.semibold)).padding(.top, 6)
-                        ForEach(readings) { reading in
+                        ForEach(Array(inGroup.enumerated()), id: \.offset) { _, reading in
                             HStack {
                                 Text(reading.name).font(.caption)
                                 Spacer()
-                                Text(String(format: "%.1f °C", reading.celsius)).font(.caption).monospacedDigit()
+                                Text(celsius(reading.celsius)).font(.caption).monospacedDigit()
                             }
                         }
                     }
                 }
-                if stats.sensors.readings.isEmpty {
+                if readings.isEmpty {
                     Hint("No temperature sensor could be read on this Mac.")
                 }
             }
@@ -206,25 +213,92 @@ struct StatisticsPane: View {
     }
 }
 
-/// The history chart, kept apart and simple: straight lines and an explicit time range,
-/// so Swift Charts never has to guess a domain from odd data.
-private struct StatsChart: View {
-    let points: [StatisticsPane.Point]
+/// A small hand-drawn line chart: lines, a light grid and min/max labels.
+struct LineChart: View {
+    struct Point {
+        let date: Date
+        let value: Double
+    }
+
+    struct Series: Identifiable {
+        let name: String
+        let color: Color
+        let points: [Point]
+        var id: String { name }
+    }
+
+    let series: [Series]
     let unit: String
+    let start: Date
+    let end: Date
+
+    private var bounds: (low: Double, high: Double) {
+        let values = series.flatMap { $0.points.map(\.value) }.filter(\.isFinite)
+        var low = values.min() ?? 0
+        var high = values.max() ?? 1
+        if high - low < 1 { low -= 1; high += 1 }   // never divide by zero
+        return (low, high)
+    }
+
+    private var span: TimeInterval { max(end.timeIntervalSince(start), 60) }
 
     var body: some View {
-        let dates = points.map(\.date)
-        let start = dates.min() ?? Date()
-        var end = dates.max() ?? Date()
-        if end.timeIntervalSince(start) < 60 { end = start.addingTimeInterval(60) }
+        let (low, high) = bounds
+        return VStack(spacing: 4) {
+            HStack(alignment: .top, spacing: 6) {
+                VStack(alignment: .trailing) {
+                    Text("\(high.safeInt) \(unit)")
+                    Spacer()
+                    Text("\(((low + high) / 2).safeInt)")
+                    Spacer()
+                    Text("\(low.safeInt) \(unit)")
+                }
+                .font(.caption2).foregroundColor(.secondary)
+                .frame(width: 58, alignment: .trailing)
 
-        return Chart {
-            ForEach(points) { point in
-                LineMark(x: .value("Time", point.date), y: .value("Value", point.value))
-                    .foregroundStyle(by: .value("Series", point.series))
+                GeometryReader { geo in
+                    ZStack {
+                        grid(in: geo.size)
+                        ForEach(series) { line in
+                            path(for: line, in: geo.size, low: low, high: high)
+                                .stroke(line.color, style: StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
+                        }
+                    }
+                }
+            }
+            HStack {
+                Text(start.formatted(date: span > 86_400 ? .abbreviated : .omitted, time: .shortened))
+                Spacer()
+                Text("now")
+            }
+            .font(.caption2).foregroundColor(.secondary)
+            .padding(.leading, 64)
+        }
+    }
+
+    private func grid(in size: CGSize) -> some View {
+        Path { p in
+            for i in 0...4 {
+                let y = max(size.height, 1) * CGFloat(i) / 4
+                p.move(to: CGPoint(x: 0, y: y))
+                p.addLine(to: CGPoint(x: max(size.width, 1), y: y))
             }
         }
-        .chartXScale(domain: start...end)
-        .chartYAxisLabel(unit)
+        .stroke(Color.secondary.opacity(0.15), lineWidth: 1)
+    }
+
+    private func path(for line: Series, in size: CGSize, low: Double, high: Double) -> Path {
+        let w = max(size.width, 1), h = max(size.height, 1)
+        var p = Path()
+        var first = true
+        for point in line.points {
+            let t = point.date.timeIntervalSince(start) / span
+            let v = (point.value - low) / (high - low)
+            guard t.isFinite, v.isFinite else { continue }
+            let location = CGPoint(x: w * CGFloat(min(max(t, 0), 1)),
+                                   y: h * CGFloat(1 - min(max(v, 0), 1)))
+            if first { p.move(to: location); first = false } else { p.addLine(to: location) }
+        }
+        return p
     }
 }
