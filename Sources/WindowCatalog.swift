@@ -70,26 +70,18 @@ final class WindowCatalog: ObservableObject {
     /// Latest thumbnail of each window.
     @Published private(set) var thumbnails: [CGWindowID: NSImage] = [:]
 
-    /// CGPreflightScreenCaptureAccess() is cached by macOS for the life of the process:
-    /// after you turn the permission on, it can keep saying "no" until the app restarts.
-    /// A successful ScreenCaptureKit call is the real proof, so both are checked.
-    static var hasScreenAccess: Bool { CGPreflightScreenCaptureAccess() || screenAccessConfirmed }
-    private(set) static var screenAccessConfirmed = false
-    private static var probing = false
+    /// Only the silent check is used here: any ScreenCaptureKit call without access makes
+    /// macOS show its permission prompt, so nothing is captured until this says yes.
+    /// (macOS may only report a new permission after the app restarts.)
+    static var hasScreenAccess: Bool { CGPreflightScreenCaptureAccess() }
+    private static var askedThisLaunch = false
 
-    /// Asks ScreenCaptureKit directly (does nothing if access is already known).
-    static func probeScreenAccess() {
-        guard !hasScreenAccess, !probing else { return }
-        probing = true
-        Task {
-            let ok = (try? await SCShareableContent.excludingDesktopWindows(true, onScreenWindowsOnly: true)) != nil
-            await MainActor.run {
-                if ok { screenAccessConfirmed = true }
-                probing = false
-            }
-        }
+    /// Shows macOS's prompt at most once per launch, and only when you click a button.
+    static func requestScreenAccess() {
+        guard !hasScreenAccess, !askedThisLaunch else { return }
+        askedThisLaunch = true
+        CGRequestScreenCaptureAccess()
     }
-    static func requestScreenAccess() { CGRequestScreenCaptureAccess() }
 
     private var myPID: pid_t { ProcessInfo.processInfo.processIdentifier }
 

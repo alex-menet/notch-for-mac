@@ -22,7 +22,6 @@ final class PermissionsState: ObservableObject {
 
     func refresh() {
         accessibility = AXIsProcessTrusted()
-        WindowCatalog.probeScreenAccess()
         screenRecording = WindowCatalog.hasScreenAccess
         contacts = ContactNames.isAuthorized
         scrollForMacRunning = !NSRunningApplication
@@ -155,7 +154,7 @@ struct PermissionRow: View {
                 Text(explanation).font(.caption).foregroundColor(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
                 if !granted && needsRelaunch {
-                    Text("Already on in System Settings? macOS only applies it after a restart of the app. If it still shows as missing, remove Notch for Mac from the list with −, add it again with +, then relaunch.")
+                    Text("Already on in System Settings? macOS only applies it after the app restarts: click Relaunch App. Still missing? The entry is out of date: run  tccutil reset ScreenCapture local.notchformac  in Terminal, relaunch, allow it again, and relaunch once more.")
                         .font(.caption).foregroundColor(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
