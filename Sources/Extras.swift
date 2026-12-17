@@ -90,7 +90,8 @@ final class CalendarMonitor: ObservableObject {
     }
 
     /// The line under the title ("All day", "Now, until 15:00", "In 20 min").
-    /// Plain arithmetic only, no shared formatter objects.
+    /// Plain arithmetic only. Never use <= or >= between two Dates in this app:
+    /// on macOS 27.2 they jump to a missing system function and crash.
     static func subtitle(for event: Event, now: Date = Date()) -> String {
         if event.isAllDay { return "All day" }
         let startIn = event.start.timeIntervalSince(now)
@@ -163,7 +164,8 @@ final class FocusTimer: ObservableObject {
     }
 
     private func check() {
-        guard let endDate, endDate <= Date() else { return }
+        // Compare seconds, not dates: Date's <= and >= crash on some macOS 27 builds.
+        guard let endDate, endDate.timeIntervalSinceNow <= 0 else { return }
         let finished = phase
         tick?.invalidate()
         self.endDate = nil
