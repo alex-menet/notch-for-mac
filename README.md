@@ -114,7 +114,7 @@ git pull
 ./install.sh
 ```
 
-As with any rebuild, macOS asks for the permissions again afterwards.
+Permissions are kept across updates: `install.sh` creates a personal signing certificate once (it stays in your login keychain, on this Mac only) and signs every build with it. The first time, macOS may ask for your password to trust it, and whether `codesign` may use the key: click **Always Allow**.
 
 ### Coming from Scroll for Mac?
 
@@ -149,7 +149,6 @@ Notch for Mac sees every scroll and key press before other apps (that is how rev
 - **AI tracking**: AI used in a web browser (claude.ai, chatgpt.com…) cannot be measured.
 - **Sensors**: some sensor names and keys are not documented by Apple; if a future macOS hides one, it is simply left out.
 - **Brightness** is not shown (no public API).
-- Every `./install.sh` changes the app's signature, so **permissions must be granted again** after each rebuild.
 
 ---
 

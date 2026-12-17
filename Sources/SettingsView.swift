@@ -226,7 +226,7 @@ struct UpdatesSection: View {
             }
             status
             Toggle("Check for updates automatically", isOn: $autoCheck)
-            Hint("Updates come from github.com/\(updater.repository). The new version is downloaded and built on your Mac, like ./install.sh. macOS then asks for the Accessibility and Screen Recording permissions again, because the rebuilt app has a new signature.")
+            Hint("Updates come from github.com/\(updater.repository). The new version is downloaded and built on your Mac, like ./install.sh, and signed with your personal certificate, so your permissions are kept.")
         }
     }
 

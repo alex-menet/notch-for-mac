@@ -29,6 +29,10 @@ final class DockPreview {
     private var watchTimer: Timer?
     private var hideTimer: Timer?
     private var outsideSince: Date?
+    private var clickMonitor: Any?
+    /// Icon whose preview was closed by a click: not shown again until the mouse
+    /// moves to another icon (so the Dock's own menu stays visible).
+    private var dismissedURL: URL?
 
     private lazy var panel: NSPanel = {
         let panel = NSPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel],
@@ -50,6 +54,28 @@ final class DockPreview {
             self?.ensureObserver()
         }
         ensureObserver()
+
+        // A click on the Dock (right-click menu, opening an app…) closes the preview.
+        if clickMonitor == nil {
+            clickMonitor = NSEvent.addGlobalMonitorForEvents(
+                matching: [.leftMouseDown, .rightMouseDown, .otherMouseDown]) { [weak self] _ in
+                    self?.clickedOutside()
+                }
+        }
+    }
+
+    private func clickedOutside() {
+        guard panel.isVisible else { return }
+        // Clicks on the panel itself go to the panel, not to this global monitor.
+        dismissedURL = selectedItemURL()
+        hide()
+    }
+
+    private func selectedItemURL() -> URL? {
+        guard let list = dockList,
+              let item = (AX.value(list, kAXSelectedChildrenAttribute) as? [AXUIElement])?.first
+        else { return nil }
+        return (AX.value(item, kAXURLAttribute) as? URL)?.standardizedFileURL
     }
 
     private func ensureObserver() {
@@ -90,8 +116,14 @@ final class DockPreview {
         let selected = AX.value(list, kAXSelectedChildrenAttribute) as? [AXUIElement] ?? []
 
         guard let item = selected.first else {
+            dismissedURL = nil
             watchForExit() // the mouse left the Dock: maybe it is heading to the panel
             return
+        }
+        let itemURL = (AX.value(item, kAXURLAttribute) as? URL)?.standardizedFileURL
+        if let dismissedURL {
+            if itemURL == dismissedURL { return }   // still on the icon that was clicked
+            self.dismissedURL = nil
         }
         guard AX.string(item, kAXSubroleAttribute) == "AXApplicationDockItem",
               let url = AX.value(item, kAXURLAttribute) as? URL,

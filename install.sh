@@ -45,8 +45,75 @@ fi
 /usr/libexec/PlistBuddy -c "Add :NFMCommit string ${COMMIT}" \
     -c "Add :NFMRepository string ${REPOSITORY}" "$APP/Contents/Info.plist"
 
-echo "✍️  Signing locally (ad hoc, no developer account needed)…"
-codesign --force --sign - "$APP"
+# ── Signing ────────────────────────────────────────────────────────────────
+# macOS ties permissions (Accessibility, Screen Recording…) to the app's
+# signature. An "ad hoc" signature changes on every build, so the permissions
+# were lost after each update. Instead, we sign with a personal certificate
+# that is created once, stays only on this Mac (login keychain), and is reused
+# for every build: permissions are then kept.
+CERT_NAME="Notch for Mac Local Signing"
+SIGN_STATE_DIR="$HOME/Library/Application Support/Notch for Mac"
+SIGN_STATE="${SIGN_STATE_DIR}/signing-identity"
+
+find_identity() {
+    security find-identity -p codesigning 2>/dev/null \
+        | grep "\"${CERT_NAME}\"" | head -n 1 | awk '{print $2}' || true
+}
+
+create_identity() {
+    local tmp
+    tmp="$(mktemp -d)"
+    cat > "${tmp}/cert.cnf" <<CNF
+[req]
+distinguished_name = dn
+x509_extensions = ext
+prompt = no
+[dn]
+CN = ${CERT_NAME}
+[ext]
+basicConstraints = critical, CA:false
+keyUsage = critical, digitalSignature
+extendedKeyUsage = critical, codeSigning
+CNF
+    local pass
+    pass="$(/usr/bin/openssl rand -hex 16)"
+    /usr/bin/openssl req -x509 -newkey rsa:2048 -nodes -days 3650 \
+        -config "${tmp}/cert.cnf" -keyout "${tmp}/key.pem" -out "${tmp}/cert.pem" >/dev/null 2>&1 &&
+    /usr/bin/openssl pkcs12 -export -inkey "${tmp}/key.pem" -in "${tmp}/cert.pem" \
+        -name "${CERT_NAME}" -out "${tmp}/identity.p12" -passout "pass:${pass}" >/dev/null 2>&1 &&
+    security import "${tmp}/identity.p12" -k "$HOME/Library/Keychains/login.keychain-db" \
+        -P "${pass}" -T /usr/bin/codesign >/dev/null 2>&1 &&
+    {
+        echo "   macOS may ask for your password once, to trust this certificate for signing."
+        security add-trusted-cert -r trustRoot -p codeSign \
+            -k "$HOME/Library/Keychains/login.keychain-db" "${tmp}/cert.pem" >/dev/null 2>&1 || true
+    }
+    local status=$?
+    rm -rf "${tmp}"
+    return $status
+}
+
+IDENTITY="$(find_identity)"
+if [ -z "$IDENTITY" ]; then
+    echo "🔐 Creating a personal signing certificate (once, stays on this Mac)…"
+    create_identity || true
+    IDENTITY="$(find_identity)"
+fi
+
+SIGNED_WITH=""
+if [ -n "$IDENTITY" ]; then
+    echo "✍️  Signing with your personal certificate…"
+    echo "   If macOS asks whether codesign may use the key, click \"Always Allow\"."
+    if codesign --force --sign "$IDENTITY" "$APP" 2>/dev/null; then
+        SIGNED_WITH="$IDENTITY"
+    fi
+fi
+if [ -z "$SIGNED_WITH" ]; then
+    echo "⚠️  Personal certificate unavailable: signing ad hoc."
+    echo "   Permissions will have to be granted again after each update."
+    codesign --force --sign - "$APP"
+    SIGNED_WITH="adhoc"
+fi
 
 echo "📦 Installing to ${DEST_DIR}…"
 pkill -x "$EXECUTABLE" 2>/dev/null || true
@@ -54,11 +121,20 @@ mkdir -p "$DEST_DIR"
 rm -rf "$DEST_DIR/$APP_NAME.app"
 cp -R "$APP" "$DEST_DIR/"
 
-# Every build changes the signature: macOS sees a "new" app and the old
-# permissions no longer apply. Reset them to start clean.
-for service in Accessibility ScreenCapture SystemPolicyAllFiles; do
-    tccutil reset "$service" "$BUNDLE_ID" >/dev/null 2>&1 || true
-done
+# Permissions only need a reset when the signature changes (first switch to the
+# personal certificate, or ad hoc builds). Otherwise they are kept.
+PREVIOUS=""
+[ -f "$SIGN_STATE" ] && PREVIOUS="$(cat "$SIGN_STATE")"
+if [ "$SIGNED_WITH" = "adhoc" ] || [ "$SIGNED_WITH" != "$PREVIOUS" ]; then
+    for service in Accessibility ScreenCapture SystemPolicyAllFiles; do
+        tccutil reset "$service" "$BUNDLE_ID" >/dev/null 2>&1 || true
+    done
+    NEED_PERMISSIONS=1
+else
+    NEED_PERMISSIONS=0
+fi
+mkdir -p "$SIGN_STATE_DIR"
+printf '%s' "$SIGNED_WITH" > "$SIGN_STATE"
 
 # Notch for Mac replaces Scroll for Mac: running both would cancel the reversal.
 if pgrep -x ScrollForMac >/dev/null 2>&1 || [ -d "$HOME/Applications/Scroll for Mac.app" ]; then
@@ -75,6 +151,13 @@ open "$DEST_DIR/$APP_NAME.app"
 
 echo ""
 echo "✅ Notch for Mac is installed."
-echo "   macOS will ask for the Accessibility permission: turn on \"Notch for Mac\""
-echo "   in System Settings → Privacy & Security → Accessibility."
-echo "   For window previews, also allow it in → Screen & System Audio Recording."
+if [ "$NEED_PERMISSIONS" = "1" ]; then
+    echo "   macOS will ask for the Accessibility permission: turn on \"Notch for Mac\""
+    echo "   in System Settings → Privacy & Security → Accessibility."
+    echo "   For window previews, also allow it in → Screen & System Audio Recording."
+    if [ "$SIGNED_WITH" != "adhoc" ]; then
+        echo "   This is the last time: future updates keep these permissions."
+    fi
+else
+    echo "   Your permissions were kept."
+fi

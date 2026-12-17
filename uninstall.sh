@@ -13,6 +13,8 @@ for service in Accessibility ScreenCapture SystemPolicyAllFiles AddressBook Cale
 done
 defaults delete "$BUNDLE_ID" >/dev/null 2>&1
 rm -rf "$HOME/Library/Application Support/Notch for Mac"
+# The personal signing certificate created by install.sh (only used for this app).
+while security delete-identity -c "Notch for Mac Local Signing" >/dev/null 2>&1; do :; done
 
 echo "🗑  Notch for Mac has been uninstalled."
 echo "   If it still shows up in System Settings → General → Login Items,"
