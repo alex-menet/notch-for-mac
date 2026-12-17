@@ -1,3 +1,5 @@
+<p align="center"><img src="docs/images/icon.png" width="128" alt="Notch for Mac icon"></p>
+
 # Notch for Mac
 
 **Turn the MacBook notch into a small live dashboard, and fix a few macOS annoyances along the way.**

@@ -20,10 +20,25 @@ final class NotchPanel: NSPanel {
 
     override var canBecomeKey: Bool { false }
     override var canBecomeMain: Bool { false }
+
+    /// AppKit normally pushes windows below the menu bar. The notch lives inside the
+    /// menu bar area, so keep the frame exactly where we put it.
+    override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect { frameRect }
 }
 
 /// Lets buttons react to the very first click, even though our panels never become active.
+/// It also ignores the screen's safe area: on a Mac with a notch, SwiftUI would otherwise
+/// push the content down by the notch height, so the drawing would sit below the real notch.
 final class FirstClickHostingView<Content: View>: NSHostingView<Content> {
+    required init(rootView: Content) {
+        super.init(rootView: rootView)
+        if #available(macOS 13.3, *) { safeAreaRegions = [] }
+        sizingOptions = []
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
+
+    override var safeAreaInsets: NSEdgeInsets { NSEdgeInsetsZero }
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 }
 

@@ -79,6 +79,7 @@ struct NotchRootView: View {
             Button("Quit Notch for Mac") { NSApp.terminate(nil) }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .ignoresSafeArea()
         .animation(.spring(response: 0.38, dampingFraction: 0.82), value: layout)
         .animation(.spring(response: 0.38, dampingFraction: 0.82), value: size)
         .preferredColorScheme(.dark)

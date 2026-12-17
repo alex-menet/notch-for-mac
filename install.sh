@@ -30,6 +30,7 @@ mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 swiftc -O -swift-version 5 -target "$(uname -m)-apple-macos14.0" \
     Sources/*.swift -o "$APP/Contents/MacOS/$EXECUTABLE"
 cp Info.plist "$APP/Contents/Info.plist"
+cp Resources/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
 
 echo "✍️  Signing locally (ad hoc, no developer account needed)…"
 codesign --force --sign - "$APP"
