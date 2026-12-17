@@ -1,0 +1,308 @@
+import Cocoa
+import EventKit
+import SwiftUI
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Small tools shown in the notch: next calendar event, focus timer
+// (Pomodoro), CPU / memory / sensors with their history, and a file shelf.
+// ─────────────────────────────────────────────────────────────────────────────
+
+// MARK: - Calendar
+
+final class CalendarMonitor: ObservableObject {
+    static let shared = CalendarMonitor()
+
+    struct Event: Equatable {
+        let title: String
+        let start: Date
+        let end: Date
+        let isAllDay: Bool
+        let color: NSColor?
+    }
+
+    @Published private(set) var next: Event?
+    @Published private(set) var authorized = false
+
+    private let store = EKEventStore()
+    private var timer: Timer?
+
+    func start() {
+        refresh()
+        timer = Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { [weak self] _ in self?.refresh() }
+        NotificationCenter.default.addObserver(forName: .EKEventStoreChanged, object: store,
+                                               queue: .main) { [weak self] _ in self?.refresh() }
+    }
+
+    /// Asks macOS for calendar access (shows the system prompt the first time).
+    func requestAccess() {
+        store.requestFullAccessToEvents { [weak self] _, _ in
+            DispatchQueue.main.async { self?.refresh() }
+        }
+    }
+
+    func refresh() {
+        authorized = EKEventStore.authorizationStatus(for: .event) == .fullAccess
+        guard authorized, Prefs.calendarEnabled else {
+            next = nil
+            return
+        }
+        let now = Date()
+        let predicate = store.predicateForEvents(withStart: now,
+                                                 end: now.addingTimeInterval(24 * 3600), calendars: nil)
+        let events = store.events(matching: predicate)
+            .filter { $0.endDate > now && $0.status != .canceled }
+            .sorted { ($0.isAllDay ? 1 : 0, $0.startDate) < ($1.isAllDay ? 1 : 0, $1.startDate) }
+        next = events.first.map {
+            Event(title: $0.title ?? "Event", start: $0.startDate, end: $0.endDate,
+                  isAllDay: $0.isAllDay, color: $0.calendar?.color)
+        }
+    }
+
+    func openCalendar() {
+        NSWorkspace.shared.open(URL(fileURLWithPath: "/System/Applications/Calendar.app"))
+    }
+}
+
+// MARK: - Focus timer (Pomodoro)
+
+final class FocusTimer: ObservableObject {
+    static let shared = FocusTimer()
+
+    enum Phase: String { case focus = "Focus", rest = "Break" }
+
+    @Published private(set) var phase: Phase = .focus
+    @Published private(set) var endDate: Date?          // set while running
+    @Published private(set) var remainingWhenPaused: TimeInterval?
+
+    private var tick: Timer?
+
+    var isRunning: Bool { endDate != nil }
+    var isActive: Bool { endDate != nil || remainingWhenPaused != nil }
+
+    var phaseLength: TimeInterval {
+        (phase == .focus ? Prefs.pomodoroFocusMinutes : Prefs.pomodoroBreakMinutes) * 60
+    }
+
+    func remaining(at date: Date = Date()) -> TimeInterval {
+        if let endDate { return max(0, endDate.timeIntervalSince(date)) }
+        return remainingWhenPaused ?? phaseLength
+    }
+
+    func startOrPause() {
+        if let endDate {
+            remainingWhenPaused = max(0, endDate.timeIntervalSinceNow)
+            self.endDate = nil
+            tick?.invalidate()
+        } else {
+            endDate = Date().addingTimeInterval(remainingWhenPaused ?? phaseLength)
+            remainingWhenPaused = nil
+            tick = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in self?.check() }
+        }
+    }
+
+    func reset() {
+        tick?.invalidate()
+        endDate = nil
+        remainingWhenPaused = nil
+        phase = .focus
+    }
+
+    func skip() {
+        let wasRunning = isRunning
+        tick?.invalidate()
+        endDate = nil
+        remainingWhenPaused = nil
+        phase = phase == .focus ? .rest : .focus
+        if wasRunning { startOrPause() }
+    }
+
+    private func check() {
+        guard let endDate, endDate <= Date() else { return }
+        let finished = phase
+        tick?.invalidate()
+        self.endDate = nil
+        phase = finished == .focus ? .rest : .focus
+        NSSound(named: "Glass")?.play()
+        let body = finished == .focus ? "Time for a \(Int(Prefs.pomodoroBreakMinutes))-minute break."
+                                      : "Break is over. Ready to focus?"
+        NotchModel.shared.show(.toast(Toast(icon: nil, title: "\(finished.rawValue) finished", body: body)),
+                               seconds: 6)
+    }
+}
+
+// MARK: - CPU, memory, sensors and their history
+
+/// One point of the history, saved every 30 seconds.
+struct StatsSample: Codable, Identifiable {
+    var date: Date
+    var cpu: Double              // %
+    var memory: Double           // %
+    var cpuTemp: Double?         // °C
+    var gpuTemp: Double?         // °C
+    var batteryTemp: Double?     // °C
+    var battery: Double?         // %
+    var fan: Double?             // RPM (first fan)
+    var id: Date { date }
+}
+
+/// How macOS itself judges the heat (always available, even without sensors).
+enum ThermalState {
+    static var label: (text: String, hot: Bool) {
+        switch ProcessInfo.processInfo.thermalState {
+        case .nominal: return ("Normal", false)
+        case .fair: return ("Warm", false)
+        case .serious: return ("Hot", true)
+        case .critical: return ("Very hot", true)
+        @unknown default: return ("—", false)
+        }
+    }
+}
+
+final class SystemStats: ObservableObject {
+    static let shared = SystemStats()
+
+    @Published private(set) var cpu: Double = 0          // 0…1
+    @Published private(set) var memoryUsed: Double = 0   // bytes
+    @Published private(set) var sensors = SensorSnapshot()
+    @Published private(set) var history: [StatsSample] = []
+    let memoryTotal = Double(ProcessInfo.processInfo.physicalMemory)
+
+    /// Main processor temperature, °C (nil if the sensors can't be read).
+    var temperature: Double? { sensors.average(.cpu) }
+
+    private var previous: host_cpu_load_info?
+    private var timer: Timer?
+    private var ticks = 0
+    private let sensorQueue = DispatchQueue(label: "notchformac.sensors", qos: .utility)
+    private let keepFor: TimeInterval = 7 * 24 * 3600     // one week of history
+
+    private var historyURL: URL {
+        let folder = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("Notch for Mac", isDirectory: true)
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        return folder.appendingPathComponent("history.json")
+    }
+
+    func start() {
+        if let data = try? Data(contentsOf: historyURL),
+           let saved = try? JSONDecoder().decode([StatsSample].self, from: data) {
+            history = saved.filter { $0.date > Date().addingTimeInterval(-keepFor) }
+        }
+        timer = Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { [weak self] _ in self?.sample() }
+        sample()
+    }
+
+    private func sample() {
+        sampleCPU()
+        sampleMemory()
+        sensorQueue.async { [weak self] in
+            let snapshot = Sensors.read()
+            DispatchQueue.main.async {
+                guard let self else { return }
+                self.sensors = snapshot
+                self.ticks += 1
+                if self.ticks % 6 == 1 { self.record() } // every 30 s
+            }
+        }
+    }
+
+    private func sampleCPU() {
+        var load = host_cpu_load_info()
+        var count = mach_msg_type_number_t(MemoryLayout<host_cpu_load_info>.stride / MemoryLayout<integer_t>.stride)
+        let result = withUnsafeMutablePointer(to: &load) {
+            $0.withMemoryRebound(to: integer_t.self, capacity: Int(count)) {
+                host_statistics(mach_host_self(), HOST_CPU_LOAD_INFO, $0, &count)
+            }
+        }
+        guard result == KERN_SUCCESS else { return }
+        if let previous {
+            let user = Double(load.cpu_ticks.0 &- previous.cpu_ticks.0)
+            let system = Double(load.cpu_ticks.1 &- previous.cpu_ticks.1)
+            let idle = Double(load.cpu_ticks.2 &- previous.cpu_ticks.2)
+            let nice = Double(load.cpu_ticks.3 &- previous.cpu_ticks.3)
+            let total = user + system + idle + nice
+            if total > 0 { cpu = (user + system + nice) / total }
+        }
+        previous = load
+    }
+
+    private func sampleMemory() {
+        var vm = vm_statistics64()
+        var count = mach_msg_type_number_t(MemoryLayout<vm_statistics64>.stride / MemoryLayout<integer_t>.stride)
+        let result = withUnsafeMutablePointer(to: &vm) {
+            $0.withMemoryRebound(to: integer_t.self, capacity: Int(count)) {
+                host_statistics64(mach_host_self(), HOST_VM_INFO64, $0, &count)
+            }
+        }
+        guard result == KERN_SUCCESS else { return }
+        let page = Double(vm_kernel_page_size)
+        memoryUsed = Double(UInt64(vm.active_count) + UInt64(vm.wire_count)
+                            + UInt64(vm.compressor_page_count)) * page
+    }
+
+    private func record() {
+        let battery = BatteryMonitor.shared.percent.map { Double($0) }
+        history.append(StatsSample(date: Date(), cpu: cpu * 100,
+                                   memory: memoryTotal > 0 ? memoryUsed / memoryTotal * 100 : 0,
+                                   cpuTemp: sensors.average(.cpu), gpuTemp: sensors.average(.gpu),
+                                   batteryTemp: sensors.average(.battery), battery: battery,
+                                   fan: sensors.fans.first?.rpm))
+        let limit = Date().addingTimeInterval(-keepFor)
+        if let first = history.first, first.date < limit { history.removeAll { $0.date < limit } }
+        if ticks % 60 == 1 { save() } // every 5 minutes
+    }
+
+    func save() {
+        let snapshot = history
+        let url = historyURL
+        sensorQueue.async {
+            if let data = try? JSONEncoder().encode(snapshot) { try? data.write(to: url, options: .atomic) }
+        }
+    }
+
+    /// Synchronous save, used when the app quits.
+    func saveNow() {
+        if let data = try? JSONEncoder().encode(history) { try? data.write(to: historyURL, options: .atomic) }
+    }
+
+    func clearHistory() {
+        history = []
+        save()
+    }
+}
+
+// MARK: - File shelf
+
+/// Files dropped on the notch, kept at hand to drag them somewhere else later.
+/// Only references are kept: the files themselves are not moved or copied.
+final class FileShelf: ObservableObject {
+    static let shared = FileShelf()
+
+    @Published private(set) var items: [URL] = []
+    private let key = "shelfItems"
+
+    init() {
+        let paths = UserDefaults.standard.stringArray(forKey: key) ?? []
+        items = paths.map { URL(fileURLWithPath: $0) }
+            .filter { FileManager.default.fileExists(atPath: $0.path) }
+    }
+
+    func add(_ urls: [URL]) {
+        for url in urls where !items.contains(url) { items.append(url) }
+        save()
+    }
+
+    func remove(_ url: URL) {
+        items.removeAll { $0 == url }
+        save()
+    }
+
+    func clear() {
+        items.removeAll()
+        save()
+    }
+
+    private func save() {
+        UserDefaults.standard.set(items.map(\.path), forKey: key)
+    }
+}

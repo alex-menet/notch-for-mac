@@ -1,12 +1,12 @@
 #!/bin/bash
-# Builds Scroll for Mac from source and installs it in ~/Applications.
-# Nothing is downloaded: everything is compiled locally with Apple's Swift compiler.
+# Builds Notch for Mac from source and installs it in ~/Applications.
+# Nothing is downloaded: everything is compiled on your Mac with Apple's Swift compiler.
 set -euo pipefail
 cd "$(dirname "$0")"
 
-APP_NAME="Scroll for Mac"
-EXECUTABLE="ScrollForMac"
-BUNDLE_ID="local.scrollformac"
+APP_NAME="Notch for Mac"
+EXECUTABLE="NotchForMac"
+BUNDLE_ID="local.notchformac"
 BUILD_DIR="build"
 APP="$BUILD_DIR/$APP_NAME.app"
 DEST_DIR="$HOME/Applications"
@@ -18,10 +18,17 @@ if ! command -v swiftc >/dev/null 2>&1; then
     exit 1
 fi
 
-echo "🔨 Building…"
+MACOS_MAJOR=$(sw_vers -productVersion | cut -d. -f1)
+if [ "$MACOS_MAJOR" -lt 14 ]; then
+    echo "❌ Notch for Mac needs macOS 14 (Sonoma) or later."
+    exit 1
+fi
+
+echo "🔨 Building… (about a minute)"
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
-swiftc -O -swift-version 5 Sources/*.swift -o "$APP/Contents/MacOS/$EXECUTABLE"
+swiftc -O -swift-version 5 -target "$(uname -m)-apple-macos14.0" \
+    Sources/*.swift -o "$APP/Contents/MacOS/$EXECUTABLE"
 cp Info.plist "$APP/Contents/Info.plist"
 
 echo "✍️  Signing locally (ad hoc, no developer account needed)…"
@@ -33,14 +40,27 @@ mkdir -p "$DEST_DIR"
 rm -rf "$DEST_DIR/$APP_NAME.app"
 cp -R "$APP" "$DEST_DIR/"
 
-# Every rebuild changes the signature: macOS treats the app as "new" and the
-# old permission no longer applies. Reset it to start clean.
-tccutil reset Accessibility "$BUNDLE_ID" >/dev/null 2>&1 || true
+# Every build changes the signature: macOS sees a "new" app and the old
+# permissions no longer apply. Reset them to start clean.
+for service in Accessibility ScreenCapture SystemPolicyAllFiles; do
+    tccutil reset "$service" "$BUNDLE_ID" >/dev/null 2>&1 || true
+done
+
+# Notch for Mac replaces Scroll for Mac: running both would cancel the reversal.
+if pgrep -x ScrollForMac >/dev/null 2>&1 || [ -d "$HOME/Applications/Scroll for Mac.app" ]; then
+    pkill -x ScrollForMac 2>/dev/null || true
+    echo ""
+    echo "ℹ️  Scroll for Mac was closed: its scrolling settings now live in"
+    echo "   Notch for Mac (Settings → Scrolling)."
+    echo "   👉 Reminder: once Notch for Mac works, remove Scroll for Mac for good"
+    echo "      by running ./uninstall.sh in your old scroll-for-mac folder."
+fi
 
 echo "🚀 Launching…"
 open "$DEST_DIR/$APP_NAME.app"
 
 echo ""
-echo "✅ Scroll for Mac is installed (⇅ icon in the menu bar)."
-echo "   macOS will ask for Accessibility permission: turn on \"Scroll for Mac\""
+echo "✅ Notch for Mac is installed."
+echo "   macOS will ask for the Accessibility permission: turn on \"Notch for Mac\""
 echo "   in System Settings → Privacy & Security → Accessibility."
+echo "   For window previews, also allow it in → Screen & System Audio Recording."

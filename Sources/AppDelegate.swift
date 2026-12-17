@@ -1,129 +1,162 @@
 import Cocoa
+import SwiftUI
 import ServiceManagement
 
-/// The menu bar icon and its menu.
-final class AppDelegate: NSObject, NSApplicationDelegate {
+/// Starts everything: the notch, the monitors (music, volume…), the event tap,
+/// the window features and the menu bar icon.
+final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
+    private(set) static weak var shared: AppDelegate?
+
     private var statusItem: NSStatusItem!
-    private let statusLine = NSMenuItem(title: "", action: nil, keyEquivalent: "")
-    private let mouseItem = NSMenuItem(title: "Reverse mouse (wheel)",
-                                       action: #selector(toggleMouse), keyEquivalent: "")
-    private let trackpadItem = NSMenuItem(title: "Reverse trackpad",
-                                          action: #selector(toggleTrackpad), keyEquivalent: "")
-    private let horizontalItem = NSMenuItem(title: "Also reverse horizontal scrolling",
-                                            action: #selector(toggleHorizontal), keyEquivalent: "")
-    private let loginItem = NSMenuItem(title: "Launch at login",
-                                       action: #selector(toggleLaunchAtLogin), keyEquivalent: "")
+    private var notch: NotchWindowController!
+    private var settingsWindow: NSWindow?
     private var retryTimer: Timer?
+    private var defaultsObserver: NSObjectProtocol?
+
+    /// Features that can be switched on and off right from the menu bar.
+    private let menuToggles: [(title: String, key: String)] = [
+        ("Music & video", Keys.showMusicActivity),
+        ("Volume overlay", Keys.showVolumeHUD),
+        ("AI tracking", Keys.aiEnabled),
+        ("Weather", Keys.weatherEnabled),
+        ("Calendar", Keys.calendarEnabled),
+        ("CPU, memory & temperature", Keys.statsEnabled),
+        ("Notifications in the notch", Keys.notificationsEnabled),
+        ("Cmd+Tab with previews", Keys.switcherEnabled),
+        ("Dock previews", Keys.dockPreviewsEnabled),
+        ("Reverse scrolling", Keys.scrollEnabled),
+    ]
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        AppDelegate.shared = self
+        Keys.registerDefaults()
+
+        setUpStatusItem()
+        notch = NotchWindowController()
+
+        MediaMonitor.shared.start()
+        VolumeMonitor.shared.start()
+        BatteryMonitor.shared.start()
+        BadgeMonitor.shared.start()
+        AIMonitor.shared.start()
+        DockPreview.shared.start()
+        CalendarMonitor.shared.start()
+        SystemStats.shared.start()
+        WeatherMonitor.shared.start()
+        MessagesMonitor.shared.refresh()
+
+        defaultsObserver = NotificationCenter.default.addObserver(
+            forName: UserDefaults.didChangeNotification, object: nil, queue: .main) { _ in
+                MessagesMonitor.shared.refresh()
+            }
+
+        enableLaunchAtLoginOnFirstRun()
+
+        // Accessibility permission: scrolling, volume keys, Cmd+Tab, Dock badges and previews.
+        // macOS shows its prompt the first time; then we retry every 2 seconds.
+        _ = EventTap.hasPermission(prompt: true)
+        tryStartEventTap()
+        if !EventTap.isRunning {
+            retryTimer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in
+                self?.tryStartEventTap()
+            }
+        }
+
+        // On the very first launch, open the settings to get acquainted.
+        if !UserDefaults.standard.bool(forKey: Keys.didFirstLaunch) {
+            UserDefaults.standard.set(true, forKey: Keys.didFirstLaunch)
+            openSettings()
+        }
+    }
+
+    func applicationWillTerminate(_ notification: Notification) {
+        SystemStats.shared.saveNow()
+    }
+
+    private func tryStartEventTap() {
+        if EventTap.hasPermission(prompt: false), EventTap.start() {
+            retryTimer?.invalidate()
+            retryTimer = nil
+        }
+    }
+
+    // MARK: - Menu bar icon
+
+    private func setUpStatusItem() {
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         if let button = statusItem.button {
-            let image = NSImage(systemSymbolName: "arrow.up.arrow.down",
-                                accessibilityDescription: "Scroll for Mac")
+            let image = NSImage(systemSymbolName: "rectangle.topthird.inset.filled",
+                                accessibilityDescription: "Notch for Mac")
             image?.isTemplate = true
             button.image = image
         }
 
         let menu = NSMenu()
-        let title = NSMenuItem(title: "Scroll for Mac", action: nil, keyEquivalent: "")
+        menu.delegate = self
+        statusItem.menu = menu
+    }
+
+    /// Rebuilt each time the menu opens, so the checkmarks are always up to date.
+    func menuNeedsUpdate(_ menu: NSMenu) {
+        menu.removeAllItems()
+
+        let title = NSMenuItem(title: "Notch for Mac", action: nil, keyEquivalent: "")
         title.isEnabled = false
         menu.addItem(title)
-        statusLine.isEnabled = false
-        menu.addItem(statusLine)
+        if !EventTap.isRunning {
+            let warning = NSMenuItem(title: "⚠️ Waiting for the Accessibility permission",
+                                     action: #selector(openAccessibilitySettings), keyEquivalent: "")
+            warning.target = self
+            menu.addItem(warning)
+        }
         menu.addItem(.separator())
 
-        for item in [mouseItem, trackpadItem, horizontalItem] {
+        for toggle in menuToggles {
+            let item = NSMenuItem(title: toggle.title, action: #selector(toggleSetting(_:)), keyEquivalent: "")
             item.target = self
+            item.representedObject = toggle.key
+            item.state = UserDefaults.standard.bool(forKey: toggle.key) ? .on : .off
             menu.addItem(item)
         }
 
         menu.addItem(.separator())
-        loginItem.target = self
-        menu.addItem(loginItem)
-        let settings = NSMenuItem(title: "Open Accessibility Settings…",
-                                  action: #selector(openAccessibilitySettings), keyEquivalent: "")
+        let settings = NSMenuItem(title: "Settings…", action: #selector(openSettingsFromMenu), keyEquivalent: ",")
         settings.target = self
         menu.addItem(settings)
-        menu.addItem(NSMenuItem(title: "Quit Scroll for Mac",
+        menu.addItem(NSMenuItem(title: "Quit Notch for Mac",
                                 action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
-        statusItem.menu = menu
-
-        enableLaunchAtLoginOnFirstRun()
-
-        // Ask for permission (macOS shows its prompt the first time),
-        // then retry every 2 s until it is granted.
-        _ = ScrollInverter.hasPermission(prompt: true)
-        tryStart()
-        if !ScrollInverter.isRunning {
-            retryTimer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in
-                self?.tryStart()
-            }
-        }
-        refreshMenu()
     }
 
-    private func tryStart() {
-        if ScrollInverter.hasPermission(prompt: false), ScrollInverter.start() {
-            retryTimer?.invalidate()
-            retryTimer = nil
-        }
-        refreshMenu()
+    @objc private func toggleSetting(_ sender: NSMenuItem) {
+        guard let key = sender.representedObject as? String else { return }
+        UserDefaults.standard.set(!UserDefaults.standard.bool(forKey: key), forKey: key)
     }
 
-    private func refreshMenu() {
-        statusLine.title = ScrollInverter.isRunning
-            ? "✅ Active"
-            : "⚠️ Waiting for Accessibility permission"
-        mouseItem.state = Prefs.invertMouse ? .on : .off
-        trackpadItem.state = Prefs.invertTrackpad ? .on : .off
-        horizontalItem.state = Prefs.invertHorizontal ? .on : .off
+    @objc private func openSettingsFromMenu() { openSettings() }
 
-        if #available(macOS 13.0, *) {
-            loginItem.state = SMAppService.mainApp.status == .enabled ? .on : .off
-        } else {
-            loginItem.isHidden = true // macOS 12: set it up manually (see README)
+    @objc private func openAccessibilitySettings() { SystemSettingsLink.accessibility() }
+
+    // MARK: - Settings window
+
+    func openSettings() {
+        if settingsWindow == nil {
+            let window = NSWindow(contentViewController: NSHostingController(rootView: SettingsView()))
+            window.title = "Notch for Mac — Settings"
+            window.styleMask = [.titled, .closable, .miniaturizable]
+            window.isReleasedWhenClosed = false
+            window.center()
+            settingsWindow = window
         }
+        NSApp.activate(ignoringOtherApps: true)
+        settingsWindow?.makeKeyAndOrderFront(nil)
     }
 
     // MARK: - Launch at login
 
-    /// On the very first launch, the app adds itself to the macOS
-    /// Login Items. After that, you decide from the menu.
     private func enableLaunchAtLoginOnFirstRun() {
-        guard #available(macOS 13.0, *) else { return }
         let key = "didSetUpLaunchAtLogin"
         guard !UserDefaults.standard.bool(forKey: key) else { return }
         UserDefaults.standard.set(true, forKey: key)
         try? SMAppService.mainApp.register()
-    }
-
-    @objc private func toggleLaunchAtLogin() {
-        guard #available(macOS 13.0, *) else { return }
-        let service = SMAppService.mainApp
-        do {
-            if service.status == .enabled {
-                try service.unregister()
-            } else {
-                try service.register()
-            }
-        } catch {
-            // If macOS needs manual approval, open the right settings pane.
-            SMAppService.openSystemSettingsLoginItems()
-        }
-        if service.status == .requiresApproval {
-            SMAppService.openSystemSettingsLoginItems()
-        }
-        refreshMenu()
-    }
-
-    // MARK: - Menu actions
-
-    @objc private func toggleMouse() { Prefs.invertMouse.toggle(); refreshMenu() }
-    @objc private func toggleTrackpad() { Prefs.invertTrackpad.toggle(); refreshMenu() }
-    @objc private func toggleHorizontal() { Prefs.invertHorizontal.toggle(); refreshMenu() }
-
-    @objc private func openAccessibilitySettings() {
-        let url = "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility"
-        if let url = URL(string: url) { NSWorkspace.shared.open(url) }
     }
 }

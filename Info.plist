@@ -3,24 +3,36 @@
 <plist version="1.0">
 <dict>
     <key>CFBundleExecutable</key>
-    <string>ScrollForMac</string>
+    <string>NotchForMac</string>
     <key>CFBundleIdentifier</key>
-    <string>local.scrollformac</string>
+    <string>local.notchformac</string>
     <key>CFBundleName</key>
-    <string>Scroll for Mac</string>
+    <string>Notch for Mac</string>
     <key>CFBundleDisplayName</key>
-    <string>Scroll for Mac</string>
+    <string>Notch for Mac</string>
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleShortVersionString</key>
-    <string>1.1</string>
+    <string>2.0</string>
     <key>CFBundleVersion</key>
     <string>2</string>
     <key>LSMinimumSystemVersion</key>
-    <string>12.0</string>
+    <string>14.0</string>
     <key>LSUIElement</key>
     <true/>
     <key>NSHighResolutionCapable</key>
     <true/>
+    <key>NSAppleEventsUsageDescription</key>
+    <string>Notch for Mac reads the track playing in Spotify or Music to show it in the notch.</string>
+    <key>NSContactsUsageDescription</key>
+    <string>Notch for Mac shows the name of the person writing to you instead of their number.</string>
+    <key>NSCalendarsFullAccessUsageDescription</key>
+    <string>Notch for Mac shows your next event in the notch.</string>
+    <key>NSCalendarsUsageDescription</key>
+    <string>Notch for Mac shows your next event in the notch.</string>
+    <key>NSLocationUsageDescription</key>
+    <string>Notch for Mac uses your approximate location to show the local weather.</string>
+    <key>NSLocationWhenInUseUsageDescription</key>
+    <string>Notch for Mac uses your approximate location to show the local weather.</string>
 </dict>
 </plist>

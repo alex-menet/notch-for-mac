@@ -1,124 +1,152 @@
-# Scroll for Mac ⇅
+# Notch for Mac
 
-**Scroll for Mac** is a tiny menu bar app that **makes your mouse wheel scroll the Windows way**, while letting you keep (or not) Apple's "natural" scrolling on the trackpad.
+**Turn the MacBook notch into a small live dashboard, and fix a few macOS annoyances along the way.**
 
-- About 200 lines of readable, commented Swift in `Sources/`
-- Built **on your own Mac** from source: no binary to download
-- No network access, no data stored. The app only sees scroll events, not your keyboard or clicks
-- Starts automatically when you log in
+Notch for Mac is a free, open source menu bar app written in Swift. It draws an interactive black "island" around the notch (or at the top of the screen on Macs without one) that shows what is going on: music, volume, AI work, timers… Hover it to open a panel with controls and tools. It also brings Windows-style window previews to Cmd+Tab and to the Dock, a real app uninstaller, and the reverse-scrolling feature of the former *Scroll for Mac*.
+
+> The pictures below are illustrations of the interface.
+
+![Live activities around the notch](docs/images/notch-activities.png)
 
 ---
 
-## Installation (2 minutes)
+## Features
 
-### 1. Install Apple's build tools (one time only)
+### Around the notch
+- 🎵 **Music & video**: artwork and an animated equalizer while something plays (Spotify, Music, YouTube, Netflix, VLC…).
+- 🔊 **Volume**: the level appears in the notch when you change it. Optionally replaces the grey macOS volume box.
+- ✨ **AI tracking**: while **Claude Code** is working, a timer shows how long it has been running.
+- ⏱️ **Focus timer**: the Pomodoro countdown stays visible.
+- 🔋 **Charging**: a short animation when you plug in the charger.
 
-Open **Terminal** and run:
+### The open panel (hover the notch)
+
+![Open panel](docs/images/notch-panel.png)
+
+- **Home**: now playing with previous / play-pause / next, volume slider, Claude Code tokens used today, current session length, and how long other AI tools (Claude, ChatGPT, Cursor, codex, gemini…) have been open.
+- **Tools**: date, **next calendar event**, **weather**, **Pomodoro timer**, **CPU / memory usage**, **processor temperature** and **fan speed**.
+- **Shelf**: drop files on the notch to keep them at hand, then drag them anywhere.
+
+![Tools page](docs/images/notch-tools.png)
+
+### Windows
+- **Cmd+Tab with previews**: see a thumbnail of every window instead of a row of icons. Release Cmd to switch, Esc to cancel, or click a preview.
+- **Dock previews**: hover an app in the Dock to see its windows (minimized ones too) and click one to bring it to the front, like on Windows.
+
+![Cmd+Tab with window previews](docs/images/cmd-tab-switcher.png)
+![Dock previews](docs/images/dock-previews.png)
+
+### Apps & cleanup
+- **Uninstall an app completely**: the app *and* its settings, caches, containers, logs, saved state… are moved to the Trash together.
+- **Find leftovers**: scans your Library for files of apps you already removed. Nothing is selected for you: you choose, and everything goes to the Trash (you can still put it back).
+
+### Statistics
+A **Statistics** page in the settings shows live sensor values (processor, graphics and battery temperatures, fan speed, CPU, memory, battery) and **history charts** over 1 hour, 6 hours, 24 hours or 7 days, with average and peak values. Temperatures are the real values measured by the Mac's own sensors, not estimates.
+
+### Scrolling
+Reverse the mouse wheel (Windows style) while keeping Apple's natural scrolling on the trackpad, or reverse both. This replaces the former *Scroll for Mac* app.
+
+### Optional: notifications in the notch
+Off by default: the regular macOS banners keep working. If you turn it on, the notch shows an alert when a Dock app gets a new badge (Messages, Mail, WhatsApp, Discord…), and can show the sender and text of new iMessages/SMS.
+
+### Everything is configurable
+Every feature can be turned on or off from the **menu bar icon**, and fine-tuned in the **settings window** (General, Notch, Music, AI, Tools, Statistics, Windows, Notifications, Scrolling, Apps & Cleanup): accent color, panel width, hover delay, Pomodoro lengths, weather city, and more.
+
+---
+
+## Installation
+
+Requirements: **macOS 14 (Sonoma) or later**, Apple silicon or Intel.
+
+### 1. Install Apple's command line tools (once)
 
 ```bash
 xcode-select --install
 ```
 
-A window appears: click **Install**. These are Apple's official command line tools. You do **not** need the full Xcode.
+If you are told they are already installed, go to the next step. The full Xcode is not needed.
 
-> If you see "command line tools are already installed", you already have them. Go to the next step.
-
-### 2. Get the project and run the installer
+### 2. Build and install
 
 ```bash
-git clone https://github.com/alex-menet/scroll-for-mac.git
-cd scroll-for-mac
+git clone https://github.com/alex-menet/notch-for-mac.git
+cd notch-for-mac
 ./install.sh
 ```
 
-The script:
-1. compiles the code with `swiftc`;
-2. creates `Scroll for Mac.app` and gives it a local ("ad hoc") signature;
-3. copies the app to `~/Applications` and launches it.
+The script compiles the app on your Mac, signs it locally, installs it in `~/Applications` and launches it. No binary is downloaded.
 
-### 3. Grant Accessibility permission
+### 3. Grant the permissions
 
-On first launch, macOS shows a prompt. Go to **System Settings → Privacy & Security → Accessibility** and **turn on "Scroll for Mac"**.
-
-A few seconds later, the ⇅ menu shows **✅ Active**. You're all set.
-
-> This permission is required. It is what allows an app to modify mouse events. Every app of this kind (Scroll Reverser, Mos…) asks for it too.
-
----
-
-## FAQ
-
-### Does it start automatically when I turn on my Mac?
-
-**Yes.** On first launch, the app adds itself to **System Settings → General → Login Items**. macOS may show a notification about it. To turn this off, uncheck **"Launch at login"** in the ⇅ menu.
-
-> On macOS 12 (Monterey), this option is not in the menu. Add the app manually in System Preferences → Users & Groups → Login Items.
-
-### Does it need to stay open?
-
-**Yes, it has to run in the background.** It flips every scroll event live. If you quit it, scrolling goes back to the normal macOS setting.
-
-It stays out of the way: no window, no Dock icon, just the ⇅ in the menu bar. It only does work while you scroll, and its resource usage is negligible.
-
----
-
-## Usage
-
-Click the **⇅** icon in the menu bar:
-
-| Option | Default | Effect |
+| Permission | Used for | Required? |
 |---|---|---|
-| Reverse mouse (wheel) | ✅ | The mouse wheel scrolls the Windows way |
-| Reverse trackpad | ❌ | Check it to make the trackpad scroll the Windows way too |
-| Also reverse horizontal scrolling | ❌ | Also applies the reversal to left/right scrolling |
-| Launch at login | ✅ | Starts the app automatically when you log in |
+| **Accessibility** | scrolling, volume keys, Cmd+Tab, Dock previews, Dock badges | Yes |
+| **Screen & System Audio Recording** | window thumbnails (Cmd+Tab, Dock) | For thumbnails |
+| **Calendars** | next event | If you use it |
+| **Location** | local weather (or type a city instead) | If you use it |
+| **Automation** (Spotify / Music) | now playing in basic mode | If asked |
+| **Full Disk Access** | iMessage content, complete leftover scan | Optional |
+| **Contacts** | contact names instead of numbers | Optional |
 
-Your settings are kept between launches.
+Open **System Settings → Privacy & Security** and turn on **Notch for Mac** where needed. The settings window shows what is missing, with a button to the right page.
 
-### ⚠️ Works together with the macOS setting
+### 4. (Recommended) Detect every player
 
-Scroll for Mac reverses the direction **relative to the macOS setting**. So keep **"Natural scrolling" turned on** (the default, in System Settings → Trackpad → Scroll & Zoom). Then:
-
-- **Mouse like Windows, trackpad like Mac** → check only "Reverse mouse" (the default);
-- **Everything like Windows** → check both "Reverse mouse" and "Reverse trackpad".
-
----
-
-## How it works
-
-Everything happens in [`Sources/ScrollInverter.swift`](Sources/ScrollInverter.swift):
-
-1. The app creates an **event tap** (`CGEvent.tapCreate`). It is the official macOS mechanism for intercepting events before they reach other apps. It listens **only** to `scrollWheel` events.
-2. For each scroll event, it checks the `scrollWheelEventIsContinuous` field:
-   - `1` → continuous, pixel-precise scrolling = **trackpad** (or Magic Mouse);
-   - `0` → scrolling in notches = **mouse wheel**.
-3. If the matching option is checked, it flips the sign of the scroll deltas (`DeltaAxis`, `PointDeltaAxis`, `FixedPtDeltaAxis`), then lets the event through.
-
-Launch at login uses `SMAppService`, Apple's official API for login items (macOS 13 and later).
-
-Other files:
-- [`Sources/AppDelegate.swift`](Sources/AppDelegate.swift): the menu bar icon, the menu and launch at login;
-- [`Sources/main.swift`](Sources/main.swift): the entry point (an app with no window and no Dock icon);
-- [`Info.plist`](Info.plist): the app's metadata;
-- [`install.sh`](install.sh) / [`uninstall.sh`](uninstall.sh): install and uninstall scripts.
-
----
-
-## Customizing
-
-Edit the code in `Sources/`, then run again:
+Since macOS 15.4, Apple keeps "now playing" information for its own apps. Out of the box, Notch for Mac sees **Spotify and Music**. To also see **browsers, video players and every other app**, install the free and open source [media-control](https://github.com/ungive/media-control) tool with [Homebrew](https://brew.sh):
 
 ```bash
-./install.sh
+brew install media-control
 ```
 
-> **Important:** every rebuild changes the app's signature. macOS treats it as a new app, so **you need to grant Accessibility permission again** after each `./install.sh`. The script resets the old permission to avoid duplicate entries.
+Then click **Settings → Music → Detect again**.
 
-A few ideas:
-- change the default settings: the `default:` values in `enum Prefs`;
-- reverse scrolling only in some apps: get the frontmost app with `NSWorkspace.shared.frontmostApplication` in `tapCallback`.
+### Coming from Scroll for Mac?
+
+`install.sh` closes Scroll for Mac automatically (running both would cancel the reversal). Once Notch for Mac works, remove the old app for good with `./uninstall.sh` in your old `scroll-for-mac` folder. Your scrolling settings now live in **Settings → Scrolling**.
 
 ---
+
+## Privacy
+
+- Everything runs locally. There is no account, no analytics, no tracking.
+- The only network requests are the **weather** (the coordinates of your city are sent to [open-meteo.com](https://open-meteo.com)) and Spotify artwork in basic mode.
+- Key presses are only inspected to spot Cmd+Tab; nothing is recorded.
+- Claude Code usage is read from the logs it already writes on your Mac (`~/.claude`).
+
+## Known limitations
+
+- **Notifications**: macOS does not let any app read other apps' notifications. The notch relies on Dock badges, except for iMessage/SMS whose text can be read with Full Disk Access.
+- **AI tracking**: AI used in a web browser (claude.ai, chatgpt.com…) cannot be measured.
+- **Sensors**: some sensor names and keys are not documented by Apple; if a future macOS hides one, it is simply left out.
+- **Brightness** is not shown (no public API).
+- Every `./install.sh` changes the app's signature, so **permissions must be granted again** after each rebuild.
+
+---
+
+## Project structure
+
+| File | Role |
+|---|---|
+| `Sources/NotchWindow.swift` | the transparent window over the notch, mouse hovering |
+| `Sources/NotchViews.swift` | the notch drawing (SwiftUI): wings, banners, open panel, tools, shelf |
+| `Sources/NotchModel.swift` | notch state: collapsed, wings, banner, open |
+| `Sources/MediaMonitor.swift` | now playing (media-control or AppleScript) |
+| `Sources/SystemMonitors.swift` | volume (CoreAudio) and battery (IOKit) |
+| `Sources/AIMonitor.swift` | Claude Code tokens and running AI tools |
+| `Sources/Extras.swift` | calendar, Pomodoro, CPU / memory / history, file shelf |
+| `Sources/Sensors.swift` | temperature sensors and fans (HID, SMC, battery) |
+| `Sources/Weather.swift` | weather (Open-Meteo) |
+| `Sources/WindowCatalog.swift` | listing windows, thumbnails, focusing a window |
+| `Sources/WindowSwitcher.swift` | Cmd+Tab with previews |
+| `Sources/DockPreview.swift` | Dock hover previews |
+| `Sources/AppCleaner.swift` | uninstaller and leftover finder |
+| `Sources/NotificationMonitors.swift` | optional notifications (Dock badges, iMessage) |
+| `Sources/EventTap.swift` | scrolling, volume keys and Cmd+Tab interception |
+| `Sources/SettingsView.swift`, `Sources/StatisticsView.swift` | the settings window |
+| `Sources/Settings.swift` | every setting and its default value |
+| `docs/images/` | pictures used in this README |
+
+To change something, edit the code in `Sources/` and run `./install.sh` again.
 
 ## Uninstall
 
@@ -126,11 +154,8 @@ A few ideas:
 ./uninstall.sh
 ```
 
-The script quits the app, removes it from Login Items, deletes it, erases its settings and removes its Accessibility permission.
+Removes the app, its login item, its settings, its history and its permissions.
 
----
+## License
 
-## Known limitations
-
-- Apple's **Magic Mouse** sends continuous scroll events, like a trackpad. It therefore follows the "Reverse trackpad" option.
-- Works on macOS 12 (Monterey) and later, on both Intel and Apple silicon Macs. The launch-at-login menu option requires macOS 13 (Ventura) or later.
+[MIT](LICENSE)

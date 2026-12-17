@@ -1,16 +1,19 @@
 #!/bin/bash
-# Completely uninstalls Scroll for Mac.
+# Completely uninstalls Notch for Mac.
 set -uo pipefail
 
-APP="$HOME/Applications/Scroll for Mac.app"
+APP="$HOME/Applications/Notch for Mac.app"
+BUNDLE_ID="local.notchformac"
 
-pkill -x ScrollForMac 2>/dev/null
-# Remove the app from Login Items (launch at login), if it is there.
-osascript -e 'tell application "System Events" to delete login item "Scroll for Mac"' >/dev/null 2>&1
+pkill -x NotchForMac 2>/dev/null
+osascript -e 'tell application "System Events" to delete login item "Notch for Mac"' >/dev/null 2>&1
 rm -rf "$APP"
-tccutil reset Accessibility local.scrollformac >/dev/null 2>&1
-defaults delete local.scrollformac >/dev/null 2>&1
+for service in Accessibility ScreenCapture SystemPolicyAllFiles AddressBook Calendar AppleEvents; do
+    tccutil reset "$service" "$BUNDLE_ID" >/dev/null 2>&1
+done
+defaults delete "$BUNDLE_ID" >/dev/null 2>&1
+rm -rf "$HOME/Library/Application Support/Notch for Mac"
 
-echo "🗑  Scroll for Mac has been uninstalled."
+echo "🗑  Notch for Mac has been uninstalled."
 echo "   If it still shows up in System Settings → General → Login Items,"
-echo "   you can remove it there manually."
+echo "   you can remove it there."
