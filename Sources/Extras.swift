@@ -265,6 +265,32 @@ final class SystemStats: ObservableObject {
         if let data = try? JSONEncoder().encode(history) { try? data.write(to: historyURL, options: .atomic) }
     }
 
+    /// Points of one metric over the last `seconds`, at most `limit` points, oldest first.
+    /// Plain loops over a copy of the history, no sorting (the history is already in order).
+    func series(_ value: (StatsSample) -> Double?, last seconds: TimeInterval, limit: Int = 400) -> [(Date, Double)] {
+        let samples = history          // a copy: nothing can change it while we read
+        let from = Date().addingTimeInterval(-seconds)
+        var first = samples.count
+        var index = samples.count - 1
+        while index >= 0 {
+            if samples[index].date < from { break }
+            first = index
+            index -= 1
+        }
+        let count = samples.count - first
+        guard count > 0 else { return [] }
+        let step = max(1, count / max(limit, 1))
+        var result: [(Date, Double)] = []
+        result.reserveCapacity(count / step + 1)
+        var i = first
+        while i < samples.count {
+            let sample = samples[i]
+            if let v = value(sample), v.isFinite { result.append((sample.date, v)) }
+            i += step
+        }
+        return result
+    }
+
     func clearHistory() {
         history = []
         save()

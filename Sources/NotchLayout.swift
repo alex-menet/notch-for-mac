@@ -605,10 +605,8 @@ struct ActivityChartWidget: View {
 
     var body: some View {
         let from = Date().addingTimeInterval(-3600)
-        let samples = stats.history.filter { $0.date >= from }.sorted { $0.date < $1.date }
-        let cpu = samples.map { LineChart.Point(date: $0.date, value: $0.cpu) }.filter { $0.value.isFinite }
-        let temp = samples.compactMap { s in s.cpuTemp.map { LineChart.Point(date: s.date, value: $0) } }
-            .filter { $0.value.isFinite }
+        let cpu = stats.series({ $0.cpu }, last: 3600, limit: 120).map { LineChart.Point(date: $0.0, value: $0.1) }
+        let temp = stats.series({ $0.cpuTemp }, last: 3600, limit: 120).map { LineChart.Point(date: $0.0, value: $0.1) }
         VStack(alignment: .leading, spacing: 4) {
             sectionTitle("LAST HOUR")
             if cpu.count < 2 {

@@ -148,30 +148,22 @@ struct StatisticsPane: View {
     }
 
     private var chartSeries: [LineChart.Series] {
-        let from = Date().addingTimeInterval(-period.seconds)
-        var samples = stats.history.filter { $0.date >= from }.sorted { $0.date < $1.date }
-        // Keep the chart light: at most ~400 points per line.
-        let step = max(1, samples.count / 400)
-        if step > 1 { samples = samples.enumerated().filter { $0.offset % step == 0 }.map(\.element) }
-
+        let seconds = period.seconds
         func line(_ name: String, _ color: Color, _ value: (StatsSample) -> Double?) -> LineChart.Series {
-            let points = samples.compactMap { sample -> LineChart.Point? in
-                guard let v = value(sample), v.isFinite else { return nil }
-                return LineChart.Point(date: sample.date, value: v)
-            }
+            let points = stats.series(value, last: seconds).map { LineChart.Point(date: $0.0, value: $0.1) }
             return LineChart.Series(name: name, color: color, points: points)
         }
 
-        let all: [LineChart.Series]
+        var all: [LineChart.Series] = []
         switch metric {
         case .temperature:
-            all = [line("Processor", .orange) { $0.cpuTemp },
-                   line("Graphics", .purple) { $0.gpuTemp },
-                   line("Battery", .green) { $0.batteryTemp }]
-        case .cpu: all = [line("Processor", .blue) { $0.cpu }]
-        case .memory: all = [line("Memory", .teal) { $0.memory }]
-        case .battery: all = [line("Charge", .green) { $0.battery }]
-        case .fan: all = [line("Fan", .gray) { $0.fan }]
+            all.append(line("Processor", .orange) { $0.cpuTemp })
+            all.append(line("Graphics", .purple) { $0.gpuTemp })
+            all.append(line("Battery", .green) { $0.batteryTemp })
+        case .cpu: all.append(line("Processor", .blue) { $0.cpu })
+        case .memory: all.append(line("Memory", .teal) { $0.memory })
+        case .battery: all.append(line("Charge", .green) { $0.battery })
+        case .fan: all.append(line("Fan", .gray) { $0.fan })
         }
         return all.filter { !$0.points.isEmpty }
     }
