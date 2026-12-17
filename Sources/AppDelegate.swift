@@ -77,6 +77,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        EventTap.stop()
         UserDefaults.standard.set(true, forKey: Keys.cleanExit)
         SystemStats.shared.saveNow()
     }

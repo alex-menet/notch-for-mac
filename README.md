@@ -104,7 +104,7 @@ Then click **Settings → Music → Detect again**.
 
 ### Updating
 
-Notch for Mac checks GitHub for a new version (shortly after launch, then every 6 hours). When one is out, a banner appears in the notch and the menu bar icon shows **Update available: install now**. Click it, or **Install update** in **Settings → General**: the new source code is downloaded, built on your Mac and the app restarts by itself, about a minute later. You can also check by hand with **Check for Updates…** in the menu, or turn automatic checks off in the settings.
+Notch for Mac checks GitHub for a new version (shortly after launch, then every 6 hours). When one is out, a banner appears in the notch and the menu bar icon shows **Update available: install now**. Click it, or **Install update** in **Settings → General**: the app first switches off its keyboard and scroll hook and quits; a separate script then downloads the new source code, builds it on your Mac and reopens the app, about a minute later. A macOS notification tells you when it starts, and if anything fails the previous version is reopened. You can also check by hand with **Check for Updates…** in the menu, or turn automatic checks off in the settings.
 
 Updating by hand works too:
 

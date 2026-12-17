@@ -46,7 +46,6 @@ final class Updater: ObservableObject {
     var repositoryURL: URL { URL(string: "https://github.com/\(repository)")! }
 
     private var timer: Timer?
-    private var progressTimer: Timer?
     private var process: Process?
 
     private static let checkInterval: TimeInterval = 6 * 3600
@@ -200,31 +199,61 @@ final class Updater: ObservableObject {
         let fm = FileManager.default
         try? fm.createDirectory(at: supportFolder, withIntermediateDirectories: true)
         let scriptURL = supportFolder.appendingPathComponent("update.sh")
+        // The update runs in a separate process AFTER this app has quit:
+        //   1. this app switches off its keyboard/scroll hook and quits;
+        //   2. the script waits until it is really gone;
+        //   3. it downloads, builds and installs the new version, then opens it.
+        // So no part of the old app is ever running while the Mac compiles and
+        // swaps the app, and the keyboard and mouse are never held by it.
         let script = """
         #!/bin/bash
         # Written by Notch for Mac to update itself. Safe to delete.
-        set -euo pipefail
+        set -uo pipefail
         export PATH="/usr/bin:/bin:/usr/sbin:/sbin:/opt/homebrew/bin:/usr/local/bin"
         REPO="$1"
         REF="$2"
-        if ! command -v swiftc >/dev/null 2>&1; then
-            echo "ERROR: Swift compiler not found. Run: xcode-select --install"
+        APP_PID="$3"
+        APP_PATH="$4"
+
+        notify() {
+            /usr/bin/osascript -e "display notification \\"$1\\" with title \\"Notch for Mac\\"" >/dev/null 2>&1 || true
+        }
+        fail() {
+            echo "ERROR: $1"
+            notify "Update failed: $1 The previous version was reopened."
+            [ -d "$APP_PATH" ] && open "$APP_PATH"
             exit 1
-        fi
+        }
+
+        # 1. Wait for the running app to quit (at most 15 s, then force it).
+        for _ in $(seq 1 75); do
+            kill -0 "$APP_PID" 2>/dev/null || break
+            sleep 0.2
+        done
+        kill -9 "$APP_PID" 2>/dev/null || true
+        notify "Updating… the app will reopen in about a minute."
+
+        command -v swiftc >/dev/null 2>&1 || fail "Swift compiler not found (run: xcode-select --install)."
         WORK="$(mktemp -d)"
         trap 'rm -rf "$WORK"' EXIT
+
+        # 2. Download the exact version reported by GitHub.
         echo "Downloading the new version…"
         curl -fsSL --proto '=https' --tlsv1.2 --max-time 300 \\
-            "https://github.com/${REPO}/archive/${REF}.tar.gz" -o "$WORK/source.tar.gz"
-        tar -xzf "$WORK/source.tar.gz" -C "$WORK"
+            "https://github.com/${REPO}/archive/${REF}.tar.gz" -o "$WORK/source.tar.gz" \\
+            || fail "Download failed."
+        tar -xzf "$WORK/source.tar.gz" -C "$WORK" || fail "Could not unpack the download."
         SOURCE="$(find "$WORK" -mindepth 1 -maxdepth 1 -type d | head -n 1)"
         case "$SOURCE" in
             *"$REF") ;;
-            *) echo "ERROR: the downloaded archive is not the expected version."; exit 1 ;;
+            *) fail "The downloaded archive is not the expected version." ;;
         esac
-        cd "$SOURCE"
+
+        # 3. Build and install (install.sh opens the new app at the end).
         echo "Building… (about a minute)"
-        NFM_COMMIT="$REF" NFM_REPOSITORY="$REPO" bash ./install.sh
+        cd "$SOURCE" || fail "Source folder missing."
+        NFM_COMMIT="$REF" NFM_REPOSITORY="$REPO" bash ./install.sh < /dev/null || fail "The build failed (see update.log)."
+        echo "Done."
         """
         do {
             try script.write(to: scriptURL, atomically: true, encoding: .utf8)
@@ -234,30 +263,20 @@ final class Updater: ObservableObject {
 
             let process = Process()
             process.executableURL = URL(fileURLWithPath: "/bin/bash")
-            process.arguments = [scriptURL.path, repository, target]
+            process.arguments = [scriptURL.path, repository, target,
+                                 String(ProcessInfo.processInfo.processIdentifier), Bundle.main.bundlePath]
+            process.standardInput = FileHandle.nullDevice
             process.standardOutput = log
             process.standardError = log
-            process.terminationHandler = { [weak self] proc in
-                // Normally never reached on success: install.sh quits this app first.
-                DispatchQueue.main.async {
-                    self?.progressTimer?.invalidate()
-                    if proc.terminationStatus != 0 {
-                        self?.state = .failed(self?.lastLogLine() ?? "The update failed.")
-                    } else {
-                        self?.state = .idle
-                    }
-                }
-            }
             state = .installing
-            progress = "Starting…"
+            progress = "Quitting to install the update…"
             try process.run()
             self.process = process
 
-            progressTimer?.invalidate()
-            progressTimer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
-                guard let self else { return }
-                if let line = self.lastLogLine() { self.progress = line }
-            }
+            // Hand the keyboard, mouse and scroll wheel back to macOS right away,
+            // then quit so the update can run without this app.
+            EventTap.stop()
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { NSApp.terminate(nil) }
         } catch {
             state = .failed("Could not start the update: \(error.localizedDescription)")
         }
@@ -265,12 +284,5 @@ final class Updater: ObservableObject {
 
     func revealLog() {
         NSWorkspace.shared.activateFileViewerSelecting([logURL])
-    }
-
-    private func lastLogLine() -> String? {
-        guard let text = try? String(contentsOf: logURL, encoding: .utf8) else { return nil }
-        return text.split(whereSeparator: \.isNewline)
-            .map { $0.trimmingCharacters(in: .whitespaces) }
-            .last(where: { !$0.isEmpty })
     }
 }

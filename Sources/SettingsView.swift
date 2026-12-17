@@ -281,7 +281,7 @@ struct UpdatesSection: View {
             VStack(alignment: .leading, spacing: 6) {
                 HStack {
                     ProgressView().controlSize(.small)
-                    Text("Updating… the app will restart by itself (about a minute).")
+                    Text("Quitting to update. The app reopens by itself in about a minute.")
                 }
                 Text(updater.progress).font(.caption).foregroundColor(.secondary).lineLimit(2)
             }

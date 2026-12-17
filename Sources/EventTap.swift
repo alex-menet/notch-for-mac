@@ -328,6 +328,27 @@ enum EventTap {
         watchdog = timer
     }
 
+    /// Removes the hook completely (before quitting for an update, or on quit).
+    /// After this, macOS no longer routes any key press or scroll through the app.
+    static func stop() {
+        TapState.shared.paused = true
+        TapState.shared.switcherActive = false
+        if let tap = machPort {
+            CGEvent.tapEnable(tap: tap, enable: false)
+            CFMachPortInvalidate(tap)
+        }
+        machPort = nil
+        if let thread {
+            let stopper = RunLoopStopper()
+            stopper.perform(#selector(RunLoopStopper.stop), on: thread, with: nil, waitUntilDone: false)
+        }
+        thread = nil
+        watchdog?.cancel()
+        watchdog = nil
+        heartbeat?.invalidate()
+        heartbeat = nil
+    }
+
     /// Lets every event through untouched (scrolling, Cmd+Tab and volume keys back to macOS).
     static func pause(reason: PauseReason = .user) {
         TapState.shared.paused = true
@@ -360,6 +381,11 @@ enum EventTap {
                                             action: { AppDelegate.shared?.openSettings() })),
                                seconds: 8)
     }
+}
+
+/// Stops the tap thread's run loop from inside that thread.
+private final class RunLoopStopper: NSObject {
+    @objc func stop() { CFRunLoopStop(CFRunLoopGetCurrent()) }
 }
 
 extension NSLock {

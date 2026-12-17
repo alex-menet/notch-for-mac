@@ -117,6 +117,12 @@ fi
 
 echo "📦 Installing to ${DEST_DIR}…"
 pkill -x "$EXECUTABLE" 2>/dev/null || true
+# Wait until the old app is really gone (its keyboard/scroll hook goes with it).
+for _ in $(seq 1 50); do
+    pgrep -x "$EXECUTABLE" >/dev/null 2>&1 || break
+    sleep 0.1
+done
+pkill -9 -x "$EXECUTABLE" 2>/dev/null || true
 mkdir -p "$DEST_DIR"
 rm -rf "$DEST_DIR/$APP_NAME.app"
 cp -R "$APP" "$DEST_DIR/"
