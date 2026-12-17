@@ -8,6 +8,8 @@ struct Toast: Identifiable, Equatable {
     var body: String
     var appURL: URL?
     var date = Date()
+    /// Runs on click instead of opening `appURL`.
+    var action: (() -> Void)? = nil
 
     static func == (a: Toast, b: Toast) -> Bool { a.id == b.id }
 }

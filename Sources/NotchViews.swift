@@ -212,7 +212,9 @@ struct ToastView: View {
                 .frame(maxHeight: .infinity)
                 .contentShape(Rectangle())
                 .onTapGesture {
-                    if let url = toast.appURL {
+                    if let action = toast.action {
+                        action()
+                    } else if let url = toast.appURL {
                         NSWorkspace.shared.openApplication(at: url, configuration: .init())
                     }
                     model.dismissHUD()

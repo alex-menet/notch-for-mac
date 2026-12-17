@@ -1,0 +1,255 @@
+import AppKit
+
+/// Checks GitHub for a newer version and installs it in one click.
+///
+/// Notch for Mac is always built from source on your Mac, so an "update" means:
+/// download the newest source code from GitHub, compile it with Apple's Swift
+/// compiler, and replace the installed app (exactly what `./install.sh` does).
+/// `install.sh` writes the commit it was built from into Info.plist (NFMCommit),
+/// which is how the app knows whether GitHub has something newer.
+final class Updater: ObservableObject {
+    static let shared = Updater()
+
+    enum State: Equatable {
+        case idle
+        case checking
+        case upToDate
+        case available
+        case installing
+        case failed(String)
+    }
+
+    struct Release: Equatable {
+        let sha: String
+        let title: String
+        let date: Date?
+        let commitsAhead: Int?
+
+        var shortSHA: String { String(sha.prefix(7)) }
+    }
+
+    @Published private(set) var state: State = .idle
+    @Published private(set) var latest: Release?
+    @Published private(set) var lastCheck: Date?
+    @Published private(set) var progress = ""
+
+    /// GitHub repository the app was installed from, as "owner/name".
+    let repository: String
+    let branch: String
+    /// Commit this copy of the app was built from ("" if unknown).
+    let currentCommit: String
+
+    var version: String {
+        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "?"
+    }
+    var currentShortSHA: String { currentCommit.isEmpty ? "unknown build" : String(currentCommit.prefix(7)) }
+    var repositoryURL: URL { URL(string: "https://github.com/\(repository)")! }
+
+    private var timer: Timer?
+    private var progressTimer: Timer?
+    private var process: Process?
+
+    private static let checkInterval: TimeInterval = 6 * 3600
+
+    private init() {
+        let info = Bundle.main.infoDictionary ?? [:]
+        func value(_ key: String) -> String? {
+            guard let text = info[key] as? String, !text.isEmpty else { return nil }
+            return text
+        }
+        repository = value("NFMRepository") ?? "alex-menet/notch-for-mac"
+        branch = value("NFMBranch") ?? "main"
+        currentCommit = value("NFMCommit") ?? ""
+    }
+
+    // MARK: - Checking
+
+    /// First check shortly after launch, then every 6 hours (if enabled in the settings).
+    func start() {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 15) { [weak self] in
+            if Prefs.autoCheckUpdates { self?.check() }
+        }
+        let timer = Timer(timeInterval: Self.checkInterval, repeats: true) { [weak self] _ in
+            if Prefs.autoCheckUpdates { self?.check() }
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        self.timer = timer
+    }
+
+    func check() {
+        guard state != .checking, state != .installing else { return }
+        state = .checking
+
+        fetchJSON("repos/\(repository)/commits/\(branch)") { [weak self] json, error in
+            guard let self else { return }
+            guard let json, let sha = json["sha"] as? String else {
+                self.finishCheck(nil, error: error ?? "Unexpected answer from GitHub.")
+                return
+            }
+            let commit = json["commit"] as? [String: Any]
+            let message = commit?["message"] as? String ?? ""
+            let title = message.split(separator: "\n").first.map(String.init) ?? ""
+            let dateText = (commit?["committer"] as? [String: Any])?["date"] as? String
+            let date = dateText.flatMap { ISO8601DateFormatter().date(from: $0) }
+
+            // Same commit: nothing to do.
+            if sha == self.currentCommit {
+                self.finishCheck(Release(sha: sha, title: title, date: date, commitsAhead: 0), error: nil)
+                return
+            }
+            // Unknown build: offer the update.
+            if self.currentCommit.isEmpty {
+                self.finishCheck(Release(sha: sha, title: title, date: date, commitsAhead: nil), error: nil)
+                return
+            }
+            // Ask GitHub how far behind we are (also handles a local build that is newer).
+            self.fetchJSON("repos/\(self.repository)/compare/\(self.currentCommit)...\(sha)") { json, _ in
+                let ahead = json?["ahead_by"] as? Int
+                self.finishCheck(Release(sha: sha, title: title, date: date, commitsAhead: ahead), error: nil)
+            }
+        }
+    }
+
+    private func finishCheck(_ release: Release?, error: String?) {
+        DispatchQueue.main.async {
+            self.lastCheck = Date()
+            guard let release else {
+                self.state = .failed(error ?? "Could not check for updates.")
+                return
+            }
+            self.latest = release
+            // ahead_by == 0 means our build already contains the latest commit.
+            let newer = release.sha != self.currentCommit && (release.commitsAhead ?? 1) > 0
+            self.state = newer ? .available : .upToDate
+            if newer { self.announce(release) }
+        }
+    }
+
+    /// Shows a banner in the notch once per new version.
+    private func announce(_ release: Release) {
+        let defaults = UserDefaults.standard
+        guard defaults.string(forKey: Keys.lastAnnouncedUpdate) != release.sha else { return }
+        defaults.set(release.sha, forKey: Keys.lastAnnouncedUpdate)
+
+        var body = "Click to see what's new and install it."
+        if !release.title.isEmpty { body = "\(release.title) · click to install" }
+        let toast = Toast(icon: NSApp.applicationIconImage, title: "Notch for Mac update available",
+                          body: body, action: { AppDelegate.shared?.openSettings() })
+        NotchModel.shared.show(.toast(toast), seconds: 8)
+    }
+
+    private func fetchJSON(_ path: String, completion: @escaping ([String: Any]?, String?) -> Void) {
+        guard let url = URL(string: "https://api.github.com/\(path)") else {
+            completion(nil, "Invalid repository name: \(repository)")
+            return
+        }
+        var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 20)
+        request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
+        request.setValue("NotchForMac-Updater", forHTTPHeaderField: "User-Agent")
+
+        URLSession.shared.dataTask(with: request) { data, response, error in
+            if let error {
+                completion(nil, "No connection to GitHub (\(error.localizedDescription)).")
+                return
+            }
+            let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+            guard status == 200, let data,
+                  let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+                let reason: String
+                switch status {
+                case 403, 429: reason = "GitHub is limiting requests right now. Try again later."
+                case 404: reason = "Repository \(self.repository) not found on GitHub."
+                default: reason = "GitHub answered with error \(status)."
+                }
+                completion(nil, reason)
+                return
+            }
+            completion(json, nil)
+        }.resume()
+    }
+
+    // MARK: - Installing
+
+    private var supportFolder: URL {
+        let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        return base.appendingPathComponent("Notch for Mac", isDirectory: true)
+    }
+    var logURL: URL { supportFolder.appendingPathComponent("update.log") }
+
+    /// Downloads the latest source, builds it and replaces the app.
+    /// `install.sh` quits this app and opens the new one when it is done.
+    func install() {
+        guard state != .installing else { return }
+        let target = latest?.sha ?? branch
+
+        let fm = FileManager.default
+        try? fm.createDirectory(at: supportFolder, withIntermediateDirectories: true)
+        let scriptURL = supportFolder.appendingPathComponent("update.sh")
+        let script = """
+        #!/bin/bash
+        # Written by Notch for Mac to update itself. Safe to delete.
+        set -euo pipefail
+        export PATH="/usr/bin:/bin:/usr/sbin:/sbin:/opt/homebrew/bin:/usr/local/bin"
+        REPO="$1"
+        REF="$2"
+        if ! command -v swiftc >/dev/null 2>&1; then
+            echo "ERROR: Swift compiler not found. Run: xcode-select --install"
+            exit 1
+        fi
+        WORK="$(mktemp -d)"
+        trap 'rm -rf "$WORK"' EXIT
+        echo "Downloading the new version…"
+        curl -fsSL "https://github.com/${REPO}/archive/${REF}.tar.gz" -o "$WORK/source.tar.gz"
+        tar -xzf "$WORK/source.tar.gz" -C "$WORK"
+        SOURCE="$(find "$WORK" -mindepth 1 -maxdepth 1 -type d | head -n 1)"
+        cd "$SOURCE"
+        echo "Building… (about a minute)"
+        NFM_COMMIT="$REF" NFM_REPOSITORY="$REPO" bash ./install.sh
+        """
+        do {
+            try script.write(to: scriptURL, atomically: true, encoding: .utf8)
+            fm.createFile(atPath: logURL.path, contents: nil)
+            let log = try FileHandle(forWritingTo: logURL)
+
+            let process = Process()
+            process.executableURL = URL(fileURLWithPath: "/bin/bash")
+            process.arguments = [scriptURL.path, repository, target]
+            process.standardOutput = log
+            process.standardError = log
+            process.terminationHandler = { [weak self] proc in
+                // Normally never reached on success: install.sh quits this app first.
+                DispatchQueue.main.async {
+                    self?.progressTimer?.invalidate()
+                    if proc.terminationStatus != 0 {
+                        self?.state = .failed(self?.lastLogLine() ?? "The update failed.")
+                    } else {
+                        self?.state = .idle
+                    }
+                }
+            }
+            state = .installing
+            progress = "Starting…"
+            try process.run()
+            self.process = process
+
+            progressTimer?.invalidate()
+            progressTimer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
+                guard let self else { return }
+                if let line = self.lastLogLine() { self.progress = line }
+            }
+        } catch {
+            state = .failed("Could not start the update: \(error.localizedDescription)")
+        }
+    }
+
+    func revealLog() {
+        NSWorkspace.shared.activateFileViewerSelecting([logURL])
+    }
+
+    private func lastLogLine() -> String? {
+        guard let text = try? String(contentsOf: logURL, encoding: .utf8) else { return nil }
+        return text.split(whereSeparator: \.isNewline)
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+            .last(where: { !$0.isEmpty })
+    }
+}

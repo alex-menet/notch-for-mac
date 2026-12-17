@@ -32,6 +32,19 @@ swiftc -O -swift-version 5 -target "$(uname -m)-apple-macos14.0" \
 cp Info.plist "$APP/Contents/Info.plist"
 cp Resources/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
 
+# Remember where this build comes from, so the app can check GitHub for updates.
+COMMIT="${NFM_COMMIT:-$(git rev-parse HEAD 2>/dev/null || true)}"
+REPOSITORY="${NFM_REPOSITORY:-}"
+if [ -z "$REPOSITORY" ]; then
+    REMOTE="$(git config --get remote.origin.url 2>/dev/null || true)"
+    REPOSITORY="$(printf '%s' "$REMOTE" | sed -E 's#^(https://github\.com/|git@github\.com:)##; s#\.git$##; s#/$##')"
+fi
+if ! printf '%s' "$REPOSITORY" | grep -Eq '^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$'; then
+    REPOSITORY="alex-menet/notch-for-mac"
+fi
+/usr/libexec/PlistBuddy -c "Add :NFMCommit string ${COMMIT}" \
+    -c "Add :NFMRepository string ${REPOSITORY}" "$APP/Contents/Info.plist"
+
 echo "✍️  Signing locally (ad hoc, no developer account needed)…"
 codesign --force --sign - "$APP"
 

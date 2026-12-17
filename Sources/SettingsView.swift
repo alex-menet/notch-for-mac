@@ -166,15 +166,100 @@ struct GeneralPane: View {
                                   SystemSettingsLink.screenRecording()
                               })
             }
+            UpdatesSection()
             Section {
                 HStack {
-                    Hint("Notch for Mac 2.0 · everything stays on your Mac. Only the weather asks open-meteo.com for your city's forecast.")
+                    Hint("Everything stays on your Mac. Only the weather asks open-meteo.com for your city's forecast, and the update check asks GitHub for the latest version.")
                     Spacer()
                     Button("Quit Notch for Mac") { NSApp.terminate(nil) }
                 }
             }
         }
         .formStyle(.grouped)
+    }
+}
+
+// MARK: - Updates
+
+struct UpdatesSection: View {
+    @ObservedObject private var updater = Updater.shared
+    @AppStorage(Keys.autoCheckUpdates) private var autoCheck = true
+
+    var body: some View {
+        Section("Updates") {
+            LabeledContent("Installed version") {
+                Text("\(updater.version) (\(updater.currentShortSHA))").textSelection(.enabled)
+            }
+            status
+            Toggle("Check for updates automatically", isOn: $autoCheck)
+            Hint("Updates come from github.com/\(updater.repository). The new version is downloaded and built on your Mac, like ./install.sh. macOS then asks for the Accessibility and Screen Recording permissions again, because the rebuilt app has a new signature.")
+        }
+    }
+
+    @ViewBuilder private var status: some View {
+        switch updater.state {
+        case .idle:
+            HStack {
+                Text("Not checked yet").foregroundColor(.secondary)
+                Spacer()
+                Button("Check now") { updater.check() }
+            }
+        case .checking:
+            HStack {
+                ProgressView().controlSize(.small)
+                Text("Checking GitHub…").foregroundColor(.secondary)
+            }
+        case .upToDate:
+            HStack {
+                Label("Notch for Mac is up to date", systemImage: "checkmark.circle.fill")
+                    .foregroundColor(.green)
+                Spacer()
+                if let date = updater.lastCheck {
+                    Text("checked \(date.formatted(.relative(presentation: .named)))")
+                        .font(.caption).foregroundColor(.secondary)
+                }
+                Button("Check now") { updater.check() }
+            }
+        case .available:
+            VStack(alignment: .leading, spacing: 8) {
+                Label("A new version is available", systemImage: "arrow.down.circle.fill")
+                    .foregroundColor(.accentColor).font(.headline)
+                if let latest = updater.latest {
+                    VStack(alignment: .leading, spacing: 2) {
+                        if !latest.title.isEmpty { Text(latest.title) }
+                        HStack(spacing: 6) {
+                            Text(latest.shortSHA).monospaced()
+                            if let date = latest.date { Text("· \(date.formatted(date: .abbreviated, time: .shortened))") }
+                            if let ahead = latest.commitsAhead, ahead > 1 { Text("· \(ahead) changes") }
+                        }
+                        .font(.caption).foregroundColor(.secondary)
+                    }
+                }
+                HStack {
+                    Button("Install update") { updater.install() }
+                        .buttonStyle(.borderedProminent)
+                    Button("See changes on GitHub") {
+                        NSWorkspace.shared.open(updater.repositoryURL.appendingPathComponent("commits"))
+                    }
+                }
+            }
+        case .installing:
+            VStack(alignment: .leading, spacing: 6) {
+                HStack {
+                    ProgressView().controlSize(.small)
+                    Text("Updating… the app will restart by itself (about a minute).")
+                }
+                Text(updater.progress).font(.caption).foregroundColor(.secondary).lineLimit(2)
+            }
+        case .failed(let message):
+            VStack(alignment: .leading, spacing: 6) {
+                Label(message, systemImage: "exclamationmark.triangle.fill").foregroundColor(.orange)
+                HStack {
+                    Button("Try again") { updater.check() }
+                    Button("Show log") { updater.revealLog() }
+                }
+            }
+        }
     }
 }
 

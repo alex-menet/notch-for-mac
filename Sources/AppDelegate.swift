@@ -44,6 +44,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         SystemStats.shared.start()
         WeatherMonitor.shared.start()
         MessagesMonitor.shared.refresh()
+        Updater.shared.start()
 
         defaultsObserver = NotificationCenter.default.addObserver(
             forName: UserDefaults.didChangeNotification, object: nil, queue: .main) { _ in
@@ -109,6 +110,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             warning.target = self
             menu.addItem(warning)
         }
+        if Updater.shared.state == .available {
+            let update = NSMenuItem(title: "⬆️ Update available: install now",
+                                    action: #selector(installUpdate), keyEquivalent: "")
+            update.target = self
+            menu.addItem(update)
+        } else if Updater.shared.state == .installing {
+            let updating = NSMenuItem(title: "Updating… \(Updater.shared.progress)", action: nil, keyEquivalent: "")
+            updating.isEnabled = false
+            menu.addItem(updating)
+        }
         menu.addItem(.separator())
 
         for toggle in menuToggles {
@@ -123,6 +134,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let settings = NSMenuItem(title: "Settings…", action: #selector(openSettingsFromMenu), keyEquivalent: ",")
         settings.target = self
         menu.addItem(settings)
+        let check = NSMenuItem(title: "Check for Updates…", action: #selector(checkForUpdates), keyEquivalent: "")
+        check.target = self
+        check.isEnabled = Updater.shared.state != .installing
+        menu.addItem(check)
         menu.addItem(NSMenuItem(title: "Quit Notch for Mac",
                                 action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
     }
@@ -133,6 +148,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     @objc private func openSettingsFromMenu() { openSettings() }
+
+    @objc private func installUpdate() { Updater.shared.install() }
+
+    /// Checks now and opens the settings, where the result is shown.
+    @objc private func checkForUpdates() {
+        Updater.shared.check()
+        openSettings()
+    }
 
     @objc private func openAccessibilitySettings() { SystemSettingsLink.accessibility() }
 

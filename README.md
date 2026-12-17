@@ -102,6 +102,20 @@ brew install media-control
 
 Then click **Settings → Music → Detect again**.
 
+### Updating
+
+Notch for Mac checks GitHub for a new version (shortly after launch, then every 6 hours). When one is out, a banner appears in the notch and the menu bar icon shows **Update available: install now**. Click it, or **Install update** in **Settings → General**: the new source code is downloaded, built on your Mac and the app restarts by itself, about a minute later. You can also check by hand with **Check for Updates…** in the menu, or turn automatic checks off in the settings.
+
+Updating by hand works too:
+
+```bash
+cd notch-for-mac
+git pull
+./install.sh
+```
+
+As with any rebuild, macOS asks for the permissions again afterwards.
+
 ### Coming from Scroll for Mac?
 
 `install.sh` closes Scroll for Mac automatically (running both would cancel the reversal). Once Notch for Mac works, remove the old app for good with `./uninstall.sh` in your old `scroll-for-mac` folder. Your scrolling settings now live in **Settings → Scrolling**.
@@ -111,7 +125,7 @@ Then click **Settings → Music → Detect again**.
 ## Privacy
 
 - Everything runs locally. There is no account, no analytics, no tracking.
-- The only network requests are the **weather** (the coordinates of your city are sent to [open-meteo.com](https://open-meteo.com)) and Spotify artwork in basic mode.
+- The only network requests are the **weather** (the coordinates of your city are sent to [open-meteo.com](https://open-meteo.com)), Spotify artwork in basic mode, and the **update check** (an anonymous request to GitHub's public API for the latest commit; can be turned off).
 - Key presses are only inspected to spot Cmd+Tab; nothing is recorded.
 - Claude Code usage is read from the logs it already writes on your Mac (`~/.claude`).
 
@@ -145,6 +159,7 @@ Then click **Settings → Music → Detect again**.
 | `Sources/NotificationMonitors.swift` | optional notifications (Dock badges, iMessage) |
 | `Sources/EventTap.swift` | scrolling, volume keys and Cmd+Tab interception |
 | `Sources/SettingsView.swift`, `Sources/StatisticsView.swift` | the settings window |
+| `Sources/Updater.swift` | update check on GitHub and one-click update |
 | `Sources/Settings.swift` | every setting and its default value |
 | `docs/images/` | pictures used in this README |
 

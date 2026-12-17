@@ -51,6 +51,10 @@ enum Keys {
 
     static let didFirstLaunch = "didFirstLaunch"
 
+    // Updates
+    static let autoCheckUpdates = "autoCheckUpdates"
+    static let lastAnnouncedUpdate = "lastAnnouncedUpdate"
+
     /// Default values, used until you change something.
     static func registerDefaults() {
         UserDefaults.standard.register(defaults: [
@@ -86,6 +90,7 @@ enum Keys {
             invertMouse: true,
             invertTrackpad: false,
             invertHorizontal: false,
+            autoCheckUpdates: true,
         ])
     }
 }
@@ -108,6 +113,7 @@ enum Prefs {
     static var showBadgeToasts: Bool { notificationsEnabled && d.bool(forKey: Keys.showBadgeToasts) }
     static var showMessageContent: Bool { notificationsEnabled && d.bool(forKey: Keys.showMessageContent) }
     static var useContactNames: Bool { d.bool(forKey: Keys.useContactNames) }
+    static var autoCheckUpdates: Bool { d.bool(forKey: Keys.autoCheckUpdates) }
     static var toastDuration: Double { d.double(forKey: Keys.toastDuration) }
 
     static var aiEnabled: Bool { d.bool(forKey: Keys.aiEnabled) }
