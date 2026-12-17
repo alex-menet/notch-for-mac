@@ -70,7 +70,25 @@ final class WindowCatalog: ObservableObject {
     /// Latest thumbnail of each window.
     @Published private(set) var thumbnails: [CGWindowID: NSImage] = [:]
 
-    static var hasScreenAccess: Bool { CGPreflightScreenCaptureAccess() }
+    /// CGPreflightScreenCaptureAccess() is cached by macOS for the life of the process:
+    /// after you turn the permission on, it can keep saying "no" until the app restarts.
+    /// A successful ScreenCaptureKit call is the real proof, so both are checked.
+    static var hasScreenAccess: Bool { CGPreflightScreenCaptureAccess() || screenAccessConfirmed }
+    private(set) static var screenAccessConfirmed = false
+    private static var probing = false
+
+    /// Asks ScreenCaptureKit directly (does nothing if access is already known).
+    static func probeScreenAccess() {
+        guard !hasScreenAccess, !probing else { return }
+        probing = true
+        Task {
+            let ok = (try? await SCShareableContent.excludingDesktopWindows(true, onScreenWindowsOnly: true)) != nil
+            await MainActor.run {
+                if ok { screenAccessConfirmed = true }
+                probing = false
+            }
+        }
+    }
     static func requestScreenAccess() { CGRequestScreenCaptureAccess() }
 
     private var myPID: pid_t { ProcessInfo.processInfo.processIdentifier }

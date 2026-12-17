@@ -111,7 +111,7 @@ final class NotchModel: ObservableObject {
         case .collapsed: return notchSize
         case .wings: return CGSize(width: w + 2 * wingWidth, height: h)
         case .toast: return CGSize(width: max(w + 2 * wingWidth + 120, 400), height: h + 62)
-        case .expanded: return CGSize(width: max(CGFloat(Prefs.expandedWidth), w + 200), height: h + 166)
+        case .expanded: return CGSize(width: max(CGFloat(Prefs.expandedWidth), w + 200), height: h + 196)
         }
     }
 }

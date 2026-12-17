@@ -22,6 +22,7 @@ final class PermissionsState: ObservableObject {
 
     func refresh() {
         accessibility = AXIsProcessTrusted()
+        WindowCatalog.probeScreenAccess()
         screenRecording = WindowCatalog.hasScreenAccess
         contacts = ContactNames.isAuthorized
         scrollForMacRunning = !NSRunningApplication
@@ -142,6 +143,7 @@ struct PermissionRow: View {
     let title: String
     let granted: Bool
     let explanation: String
+    var needsRelaunch = false
     let action: () -> Void
 
     var body: some View {
@@ -152,9 +154,21 @@ struct PermissionRow: View {
                 Text(title)
                 Text(explanation).font(.caption).foregroundColor(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
+                if !granted && needsRelaunch {
+                    Text("Already on in System Settings? macOS only applies it after a restart of the app. If it still shows as missing, remove Notch for Mac from the list with −, add it again with +, then relaunch.")
+                        .font(.caption).foregroundColor(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             }
             Spacer()
-            if !granted { Button("Open Settings…", action: action) }
+            if !granted {
+                VStack(alignment: .trailing, spacing: 6) {
+                    Button("Open Settings…", action: action)
+                    if needsRelaunch {
+                        Button("Relaunch App") { AppDelegate.shared?.relaunch() }
+                    }
+                }
+            }
         }
     }
 }
@@ -193,7 +207,7 @@ struct GeneralPane: View {
                 PermissionRow(title: "Accessibility", granted: permissions.accessibility,
                               explanation: "Needed for reverse scrolling, volume keys, Cmd+Tab, Dock previews and Dock badges.",
                               action: SystemSettingsLink.accessibility)
-                PermissionRow(title: "Screen & System Audio Recording", granted: permissions.screenRecording,
+                PermissionRow(title: "Screen & System Audio Recording", granted: permissions.screenRecording, needsRelaunch: true,
                               explanation: "Needed for window thumbnails (Cmd+Tab and Dock previews). Without it, app icons are shown.",
                               action: {
                                   WindowCatalog.requestScreenAccess()
@@ -494,7 +508,7 @@ struct WindowsPane: View {
                 PermissionRow(title: "Accessibility", granted: permissions.accessibility,
                               explanation: "Needed to catch Cmd+Tab and to watch the Dock.",
                               action: SystemSettingsLink.accessibility)
-                PermissionRow(title: "Screen & System Audio Recording", granted: permissions.screenRecording,
+                PermissionRow(title: "Screen & System Audio Recording", granted: permissions.screenRecording, needsRelaunch: true,
                               explanation: "Needed for the thumbnails. After allowing it, quit and reopen Notch for Mac.",
                               action: {
                                   WindowCatalog.requestScreenAccess()

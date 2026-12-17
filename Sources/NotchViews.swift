@@ -73,7 +73,8 @@ struct NotchRootView: View {
         .frame(width: size.width + 2 * NotchModel.ear, height: size.height)
         .shadow(color: .black.opacity(big ? 0.45 : 0), radius: 12, y: 4)
         .contentShape(Rectangle())
-        .onTapGesture { if layout != .expanded { model.expanded = true } }
+        // Simultaneous, so it never steals clicks from the buttons inside the panel.
+        .simultaneousGesture(TapGesture().onEnded { if layout != .expanded { model.expanded = true } })
         .contextMenu {
             Button("Settings…") { AppDelegate.shared?.openSettings() }
             Button("Quit Notch for Mac") { NSApp.terminate(nil) }
@@ -238,17 +239,22 @@ struct ExpandedView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            // Top row, on both sides of the notch: page buttons on the left, status on the right.
+            // The strip next to the camera stays empty: macOS does not reliably deliver
+            // clicks there. The page buttons and status sit just below it.
+            Color.clear.frame(height: model.notchSize.height)
+
             HStack(spacing: 4) {
                 ForEach(tabs, id: \.self) { tab in
                     Button { model.tab = tab } label: {
                         Image(systemName: tab.symbol)
                             .font(.system(size: 11, weight: .semibold))
                             .foregroundColor(model.tab == tab ? .black : .white.opacity(0.75))
-                            .frame(width: 26, height: 20)
+                            .frame(width: 30, height: 22)
                             .background(Capsule().fill(model.tab == tab ? accent : Color.white.opacity(0.08)))
+                            .contentShape(Capsule())
                     }
                     .buttonStyle(.plain)
+                    .help(tab.rawValue.capitalized)
                 }
                 Spacer()
                 if let percent = battery.percent {
@@ -264,13 +270,16 @@ struct ExpandedView: View {
                     AppDelegate.shared?.openSettings()
                 } label: {
                     Image(systemName: "gearshape.fill").foregroundColor(.white.opacity(0.8))
+                        .frame(width: 24, height: 22)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .help("Settings")
                 .padding(.leading, 6)
             }
             .padding(.horizontal, 22)
-            .frame(height: model.notchSize.height)
+            .padding(.top, 4)
+            .frame(height: 28)
 
             Group {
                 switch model.tab {

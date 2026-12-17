@@ -186,6 +186,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     @objc private func installUpdate() { Updater.shared.install() }
     @objc private func pauseInput() { EventTap.pause() }
+
+    /// Quits and opens the app again (needed for macOS to apply some permissions).
+    func relaunch() {
+        let path = Bundle.main.bundlePath
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/bin/sh")
+        process.arguments = ["-c", "sleep 1; /usr/bin/open \"$0\"", path]
+        try? process.run()
+        EventTap.stop()
+        NSApp.terminate(nil)
+    }
     @objc private func resumeInput() { EventTap.resume() }
 
     /// Checks now and opens the settings, where the result is shown.
