@@ -124,7 +124,14 @@ Permissions are kept across updates: `install.sh` creates a personal signing cer
 
 ### Coming from Scroll for Mac?
 
-`install.sh` closes Scroll for Mac automatically (running both would cancel the reversal). Once Notch for Mac works, remove the old app for good with `./uninstall.sh` in your old `scroll-for-mac` folder. Your scrolling settings now live in **Settings → Scrolling**.
+`install.sh` closes Scroll for Mac automatically (running both would cancel the reversal). Once Notch for Mac works, remove the old app for good:
+
+```bash
+pkill -x ScrollForMac; rm -rf "$HOME/Applications/Scroll for Mac.app"
+osascript -e 'tell application "System Events" to delete login item "Scroll for Mac"'
+```
+
+(The `scroll-for-mac` repository was renamed `notch-for-mac`: its `uninstall.sh` now removes Notch for Mac, not the old app.) Your scrolling settings now live in **Settings → Scrolling**.
 
 ---
 

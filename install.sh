@@ -39,6 +39,8 @@ if [ -z "$REPOSITORY" ]; then
     REMOTE="$(git config --get remote.origin.url 2>/dev/null || true)"
     REPOSITORY="$(printf '%s' "$REMOTE" | sed -E 's#^(https://github\.com/|git@github\.com:)##; s#\.git$##; s#/$##')"
 fi
+# The repository was renamed from scroll-for-mac.
+[ "$REPOSITORY" = "alex-menet/scroll-for-mac" ] && REPOSITORY="alex-menet/notch-for-mac"
 if ! printf '%s' "$REPOSITORY" | grep -Eq '^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$'; then
     REPOSITORY="alex-menet/notch-for-mac"
 fi
@@ -149,7 +151,7 @@ if pgrep -x ScrollForMac >/dev/null 2>&1 || [ -d "$HOME/Applications/Scroll for 
     echo "ℹ️  Scroll for Mac was closed: its scrolling settings now live in"
     echo "   Notch for Mac (Settings → Scrolling)."
     echo "   👉 Reminder: once Notch for Mac works, remove Scroll for Mac for good"
-    echo "      by running ./uninstall.sh in your old scroll-for-mac folder."
+    echo "      with:  rm -rf \"\$HOME/Applications/Scroll for Mac.app\""
 fi
 
 echo "🚀 Launching…"

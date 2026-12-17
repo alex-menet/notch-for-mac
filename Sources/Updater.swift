@@ -58,7 +58,8 @@ final class Updater: ObservableObject {
         }
         // Only accept plain "owner/name", a simple branch name and a hex commit:
         // these end up in URLs and in the update script's arguments.
-        let repo = value("NFMRepository") ?? ""
+        var repo = value("NFMRepository") ?? ""
+        if repo == "alex-menet/scroll-for-mac" { repo = "alex-menet/notch-for-mac" }   // renamed
         repository = repo.range(of: #"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$"#, options: .regularExpression) != nil
             ? repo : "alex-menet/notch-for-mac"
         let branchName = value("NFMBranch") ?? ""
