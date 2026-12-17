@@ -31,6 +31,10 @@ Notch for Mac is a free, open source menu bar app written in Swift. It draws an 
 
 ![Tools page](docs/images/notch-tools.png)
 
+### Your own layout
+
+In **Settings → Layout**, drag items (now playing, volume, AI usage, notifications, date and time, next event, weather, Pomodoro timer, CPU / memory / temperature) into the left, middle or right column of each page of the open notch, reorder them, or drag them out. A live preview shows the result.
+
 ### Windows
 - **Cmd+Tab with previews**: see a thumbnail of every window instead of a row of icons. Release Cmd to switch, Esc to cancel, or click a preview.
 - **Dock previews**: hover an app in the Dock to see its windows (minimized ones too) and click one to bring it to the front, like on Windows.
@@ -159,6 +163,7 @@ Notch for Mac sees every scroll and key press before other apps (that is how rev
 | `Sources/NotchWindow.swift` | the transparent window over the notch, mouse hovering |
 | `Sources/NotchViews.swift` | the notch drawing (SwiftUI): wings, banners, open panel, tools, shelf |
 | `Sources/NotchModel.swift` | notch state: collapsed, wings, banner, open |
+| `Sources/NotchLayout.swift` | notch widgets, page layout and the drag-and-drop editor |
 | `Sources/MediaMonitor.swift` | now playing (media-control or AppleScript) |
 | `Sources/SystemMonitors.swift` | volume (CoreAudio) and battery (IOKit) |
 | `Sources/AIMonitor.swift` | Claude Code tokens and running AI tools |

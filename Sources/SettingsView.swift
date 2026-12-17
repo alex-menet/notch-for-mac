@@ -45,6 +45,7 @@ enum SystemSettingsLink {
 enum SettingsSection: String, CaseIterable, Identifiable {
     case general = "General"
     case notch = "Notch"
+    case layout = "Layout"
     case music = "Music"
     case ai = "AI"
     case tools = "Tools"
@@ -60,6 +61,7 @@ enum SettingsSection: String, CaseIterable, Identifiable {
         switch self {
         case .general: return "gearshape"
         case .notch: return "rectangle.topthird.inset.filled"
+        case .layout: return "square.grid.3x1.below.line.grid.1x2"
         case .music: return "music.note"
         case .ai: return "sparkles"
         case .tools: return "timer"
@@ -125,6 +127,7 @@ struct SettingsView: View {
         switch section {
         case .general: GeneralPane(permissions: permissions)
         case .notch: NotchPane()
+        case .layout: LayoutPane()
         case .music: MusicPane()
         case .ai: AIPane()
         case .tools: ToolsPane()
