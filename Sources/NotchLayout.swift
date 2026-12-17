@@ -77,12 +77,29 @@ enum NotchItemSize: String, Codable, CaseIterable, Identifiable {
     var next: NotchItemSize {
         switch self { case .small: return .medium; case .medium: return .large; case .large: return .small }
     }
-    var fontSize: CGFloat {
-        switch self { case .small: return 10; case .medium: return 11; case .large: return 13 }
+    /// Zoom applied to the whole item.
+    var scale: CGFloat {
+        switch self { case .small: return 0.8; case .medium: return 1; case .large: return 1.35 }
     }
-    /// Lines allowed for text that can wrap (titles, places).
-    var lines: Int {
-        switch self { case .small: return 1; case .medium: return 1; case .large: return 3 }
+}
+
+/// Draws its content zoomed by `scale` and takes the zoomed room in the layout
+/// (a plain scaleEffect would draw bigger but keep the old size).
+struct ScaledContent: Layout {
+    var scale: CGFloat
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        guard let view = subviews.first, scale > 0 else { return .zero }
+        let inner = ProposedViewSize(width: proposal.width.map { $0 / scale },
+                                     height: proposal.height.map { $0 / scale })
+        let size = view.sizeThatFits(inner)
+        return CGSize(width: size.width * scale, height: size.height * scale)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        guard let view = subviews.first, scale > 0 else { return }
+        view.place(at: bounds.origin, anchor: .topLeading,
+                   proposal: ProposedViewSize(width: bounds.width / scale, height: bounds.height / scale))
     }
 }
 
@@ -278,9 +295,11 @@ struct NotchPageView: View {
                         VStack(alignment: .leading, spacing: 8) {
                             ForEach(entry.widgets) { widget in
                                 let size = page.size(of: widget)
-                                NotchWidgetView(widget: widget, accent: accent)
-                                    .font(.system(size: size.fontSize))
-                                    .environment(\.notchItemSize, size)
+                                ScaledContent(scale: size.scale) {
+                                    NotchWidgetView(widget: widget, accent: accent)
+                                        .environment(\.notchItemSize, size)
+                                        .scaleEffect(size.scale, anchor: .topLeading)
+                                }
                             }
                         }
                         .frame(width: max(free * CGFloat(page.width(entry.column) / max(total, 0.1)), 30),
@@ -451,7 +470,7 @@ struct ClockWidget: View {
         TimelineView(.periodic(from: .now, by: 30)) { context in
             VStack(alignment: .leading, spacing: 0) {
                 Text(context.date.formatted(.dateTime.weekday(.wide).day().month(.wide)))
-                    .font(.system(size: size == .large ? 17 : size == .small ? 11 : 13, weight: .semibold))
+                    .font(.system(size: 13, weight: .semibold))
                     .foregroundColor(.white)
                 Text(context.date.formatted(date: .omitted, time: .shortened))
                     .font(.system(size: 11)).foregroundColor(.white.opacity(0.6))
@@ -590,7 +609,7 @@ struct WeatherWidget: View {
         if let w = weather.weather {
             HStack(spacing: 6) {
                 Image(systemName: w.symbol).symbolRenderingMode(.multicolor)
-                    .font(.system(size: size == .large ? 24 : size == .small ? 12 : 16))
+                    .font(.system(size: 16))
                 VStack(alignment: .leading, spacing: 0) {
                     Text("\(w.temperature.safeInt)° · \(w.summary)").foregroundColor(.white).lineLimit(1)
                     if size != .small {
@@ -613,7 +632,7 @@ struct TimerWidget: View {
     @State private var editing = false
     @Environment(\.notchItemSize) private var size
 
-    private var ringSide: CGFloat { size == .large ? 92 : size == .small ? 46 : 66 }
+    private var ringSide: CGFloat { 66 }
 
     var body: some View {
         VStack(spacing: 6) {
@@ -806,7 +825,7 @@ struct ActivityChartWidget: View {
 }
 
 extension ActivityChartWidget {
-    fileprivate var chartHeight: CGFloat { size == .large ? 50 : size == .small ? 18 : 30 }
+    fileprivate var chartHeight: CGFloat { size == .large ? 40 : 30 }
 }
 
 /// A tiny line with no axes.
