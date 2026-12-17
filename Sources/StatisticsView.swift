@@ -119,13 +119,8 @@ struct StatisticsPane: View {
                     .foregroundColor(.secondary)
                     .frame(maxWidth: .infinity, minHeight: 220)
             } else {
-                Chart(points) { point in
-                    LineMark(x: .value("Time", point.date), y: .value(unit, point.value))
-                        .foregroundStyle(by: .value("Series", point.series))
-                        .interpolationMethod(.monotone)
-                }
-                .chartYAxisLabel(unit)
-                .frame(height: 220)
+                StatsChart(points: points, unit: unit)
+                    .frame(height: 220)
                 if let summary = summary(points) {
                     Text(summary).font(.caption).foregroundColor(.secondary)
                 }
@@ -165,7 +160,12 @@ struct StatisticsPane: View {
                 if let v = s.fan { points.append(Point(date: s.date, value: v, series: "Fan")) }
             }
         }
-        return points.filter { $0.value.isFinite }
+        // Clean data only: finite values, one point per series and date, sorted by time.
+        var seen = Set<String>()
+        return points
+            .filter { $0.value.isFinite && $0.date.timeIntervalSince1970.isFinite }
+            .sorted { $0.date < $1.date }
+            .filter { seen.insert("\($0.series)|\($0.date.timeIntervalSince1970)").inserted }
     }
 
     /// "Processor: average 52 °C, peak 78 °C" for the period shown.
@@ -203,5 +203,28 @@ struct StatisticsPane: View {
             }
             .padding(.top, 4)
         }
+    }
+}
+
+/// The history chart, kept apart and simple: straight lines and an explicit time range,
+/// so Swift Charts never has to guess a domain from odd data.
+private struct StatsChart: View {
+    let points: [StatisticsPane.Point]
+    let unit: String
+
+    var body: some View {
+        let dates = points.map(\.date)
+        let start = dates.min() ?? Date()
+        var end = dates.max() ?? Date()
+        if end.timeIntervalSince(start) < 60 { end = start.addingTimeInterval(60) }
+
+        return Chart {
+            ForEach(points) { point in
+                LineMark(x: .value("Time", point.date), y: .value("Value", point.value))
+                    .foregroundStyle(by: .value("Series", point.series))
+            }
+        }
+        .chartXScale(domain: start...end)
+        .chartYAxisLabel(unit)
     }
 }
