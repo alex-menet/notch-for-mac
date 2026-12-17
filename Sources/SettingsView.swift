@@ -207,8 +207,8 @@ struct GeneralPane: View {
                 PermissionRow(title: "Accessibility", granted: permissions.accessibility,
                               explanation: "Needed for reverse scrolling, volume keys, Cmd+Tab, Dock previews and Dock badges.",
                               action: SystemSettingsLink.accessibility)
-                PermissionRow(title: "Screen & System Audio Recording", granted: permissions.screenRecording, needsRelaunch: true,
-                              explanation: "Needed for window thumbnails (Cmd+Tab and Dock previews). Without it, app icons are shown.",
+                PermissionRow(title: "Screen & System Audio Recording", granted: permissions.screenRecording,
+                              explanation: "Needed for window thumbnails (Cmd+Tab and Dock previews). Without it, app icons are shown.", needsRelaunch: true,
                               action: {
                                   WindowCatalog.requestScreenAccess()
                                   SystemSettingsLink.screenRecording()
@@ -508,8 +508,8 @@ struct WindowsPane: View {
                 PermissionRow(title: "Accessibility", granted: permissions.accessibility,
                               explanation: "Needed to catch Cmd+Tab and to watch the Dock.",
                               action: SystemSettingsLink.accessibility)
-                PermissionRow(title: "Screen & System Audio Recording", granted: permissions.screenRecording, needsRelaunch: true,
-                              explanation: "Needed for the thumbnails. After allowing it, quit and reopen Notch for Mac.",
+                PermissionRow(title: "Screen & System Audio Recording", granted: permissions.screenRecording,
+                              explanation: "Needed for the thumbnails. After allowing it, quit and reopen Notch for Mac.", needsRelaunch: true,
                               action: {
                                   WindowCatalog.requestScreenAccess()
                                   SystemSettingsLink.screenRecording()
