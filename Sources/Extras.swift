@@ -89,25 +89,20 @@ final class CalendarMonitor: ObservableObject {
         if fresh != next { next = fresh }
     }
 
-    /// The line under the title ("All day", "Now, until 15:00", "in 20 minutes").
+    /// The line under the title ("All day", "Now, until 15:00", "In 20 min").
+    /// Plain arithmetic only, no shared formatter objects.
     static func subtitle(for event: Event, now: Date = Date()) -> String {
         if event.isAllDay { return "All day" }
-        if event.start <= now { return "Now, until " + timeFormatter.string(from: event.end) }
-        return relativeFormatter.localizedString(for: event.start, relativeTo: now)
+        let startIn = event.start.timeIntervalSince(now)
+        if startIn <= 0 {
+            let parts = Calendar.current.dateComponents([.hour, .minute], from: event.end)
+            return String(format: "Now, until %02d:%02d", parts.hour ?? 0, parts.minute ?? 0)
+        }
+        let minutes = max(1, Int((startIn / 60).rounded(.up)))
+        if minutes < 60 { return "In \(minutes) min" }
+        let hours = minutes / 60, rest = minutes % 60
+        return rest == 0 ? "In \(hours) h" : "In \(hours) h \(rest) min"
     }
-
-    private static let timeFormatter: DateFormatter = {
-        let f = DateFormatter()
-        f.dateStyle = .none
-        f.timeStyle = .short
-        return f
-    }()
-
-    private static let relativeFormatter: RelativeDateTimeFormatter = {
-        let f = RelativeDateTimeFormatter()
-        f.dateTimeStyle = .named
-        return f
-    }()
 
     func openCalendar() {
         NSWorkspace.shared.open(URL(fileURLWithPath: "/System/Applications/Calendar.app"))
