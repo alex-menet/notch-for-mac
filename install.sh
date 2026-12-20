@@ -27,8 +27,72 @@ fi
 echo "🔨 Building… (about a minute)"
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
-swiftc -O -swift-version 5 -target "$(uname -m)-apple-macos14.0" \
-    Sources/*.swift -o "$APP/Contents/MacOS/$EXECUTABLE"
+
+compile() {
+    # $1: SDK path, or empty for the default SDK.
+    local sdk_args=()
+    [ -n "$1" ] && sdk_args=(-sdk "$1")
+    swiftc -O -swift-version 5 -target "$(uname -m)-apple-macos14.0" \
+        ${sdk_args[@]+"${sdk_args[@]}"} \
+        Sources/*.swift -o "$APP/Contents/MacOS/$EXECUTABLE" 2>"$BUILD_LOG"
+}
+
+# Lists the macOS SDKs of the Command Line Tools, newest first, one path per line.
+older_sdks() {
+    local sdk_dir="$1/SDKs" default_sdk="$2" sdk version
+    [ -d "$sdk_dir" ] || return 0
+    for sdk in "$sdk_dir"/MacOSX[0-9]*.sdk; do
+        [ -d "$sdk" ] || continue
+        # Skip the SDK that was already tried (MacOSX.sdk is a link to it).
+        [ "$(cd -P "$sdk" && pwd)" = "$default_sdk" ] && continue
+        version="${sdk##*/MacOSX}"
+        version="${version%.sdk}"
+        printf '%s\t%s\n' "$version" "$sdk"
+    done | sort -t. -k1,1nr -k2,2nr | cut -f2-
+}
+
+BUILD_LOG="$(mktemp)"
+trap 'rm -f "$BUILD_LOG"' EXIT
+if ! compile ""; then
+    # Without Xcode, a newer SDK can need compiler plugins that only Xcode ships.
+    # On macOS 27, @State became a macro whose plugin (SwiftUIMacros) is missing
+    # from the Command Line Tools. An older SDK of the Command Line Tools still
+    # builds the app, so try those, newest first.
+    BUILT=0
+    DEVELOPER_DIR_PATH="$(xcode-select -p 2>/dev/null || true)"
+    case "$DEVELOPER_DIR_PATH" in
+        *CommandLineTools*)
+            DEFAULT_SDK="$(xcrun --show-sdk-path 2>/dev/null || true)"
+            [ -n "$DEFAULT_SDK" ] && DEFAULT_SDK="$(cd -P "$DEFAULT_SDK" 2>/dev/null && pwd || true)"
+            echo "   The build failed with the default SDK (Xcode is not installed)."
+            while IFS= read -r SDK; do
+                [ -n "$SDK" ] || continue
+                echo "   Retrying with the older ${SDK##*/}…"
+                if compile "$SDK"; then
+                    BUILT=1
+                    break
+                fi
+            done <<EOF
+$(older_sdks "$DEVELOPER_DIR_PATH" "$DEFAULT_SDK")
+EOF
+            ;;
+    esac
+    if [ "$BUILT" != "1" ]; then
+        cat "$BUILD_LOG" >&2
+        echo ""
+        echo "❌ The build failed."
+        if grep -q "SwiftUIMacros" "$BUILD_LOG"; then
+            echo "   Your macOS SDK needs a compiler plugin (SwiftUIMacros) that the"
+            echo "   Command Line Tools do not include, and no older SDK could be used."
+            echo "   Install Xcode from the App Store, then run:"
+            echo "      sudo xcode-select -s /Applications/Xcode.app"
+            echo "   and run again:  ./install.sh"
+        else
+            echo "   Copy the messages above into an issue on GitHub so it can be fixed."
+        fi
+        exit 1
+    fi
+fi
 cp Info.plist "$APP/Contents/Info.plist"
 cp Resources/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
 
